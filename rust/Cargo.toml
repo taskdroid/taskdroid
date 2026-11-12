@@ -3,6 +3,10 @@ name = "rust_lib_taskdroid"
 version = "0.3.0"
 edition = "2024"
 
+[workspace]
+members = ["crates/taskwarrior-rs"]
+resolver = "3"
+
 [package.metadata.cargokit]
 profile = "release"
 
@@ -28,9 +32,9 @@ anyhow = "1.0.100"
 base64 = "0.22"
 flutter_rust_bridge = "=2.11.1"
 taskchampion = { version = "2.0.3", features = ["tls-native-roots"] }
-chrono = "0.4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+taskwarrior-rs = { path = "crates/taskwarrior-rs" }
 tokio = { version = "1.49.0", features = ["sync"] }
 tracing = "0.1.41"
 ureq = { version = "2.12.1", features = ["tls", "native-certs"] }

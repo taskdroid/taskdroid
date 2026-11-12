@@ -51,4 +51,4 @@ jobs:
 
       - name: Run Rust tests
         working-directory: rust
-        run: cargo test --locked
+        run: cargo test --workspace --locked

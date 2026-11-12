@@ -1407,6 +1407,7 @@ fn merge_colon_tokens(tokens: Vec<String>) -> Vec<String> {
     result
 }
 
+#[cfg(test)]
 pub(crate) fn task_with(fields: &[(&str, &str)]) -> taskchampion::Task {
     use std::str::FromStr;
     use taskchampion::Tag;
