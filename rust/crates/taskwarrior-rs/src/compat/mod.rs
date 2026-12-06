@@ -17,7 +17,7 @@ use crate::query_language::{matches_query, task_with};
 use crate::utils::{parse_iso8601, task_snapshot_from_task};
 use taskchampion::{
     Operations, Replica, Status as TcStatus, StorageConfig, Tag, Uuid,
-    chrono::{Datelike, Duration, TimeZone, Utc},
+    chrono::{Datelike, Duration, TimeZone, Utc, Weekday},
 };
 
 mod annotate;
@@ -29,12 +29,14 @@ mod config;
 mod configuration;
 mod dates;
 mod edge_cases;
+mod feature_recurrence;
 mod filter;
 mod filter_dates;
 mod gc;
 mod import_export;
 mod pri_sort;
 mod purge;
+mod recurrence;
 mod sorting;
 mod task_ops;
 mod udas;
@@ -119,6 +121,11 @@ impl TestContext {
     /// `task N delete` - delete a single task.
     fn delete_single(&mut self, uuid: &str) -> Result<()> {
         self.state.delete_task_single(uuid.to_string())
+    }
+
+    /// `task N delete` - delete entire series (template + all children).
+    fn delete_series(&mut self, uuid: &str) -> Result<()> {
+        self.state.delete_task_series(uuid.to_string())
     }
 
     /// `task export` - all tasks as JSON, optionally including deleted.
