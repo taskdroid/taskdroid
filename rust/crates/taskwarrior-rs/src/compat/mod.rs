@@ -43,6 +43,8 @@ mod udas;
 mod undo;
 mod unicode;
 mod unusual_task;
+mod urgency;
+mod urgency_inherit;
 
 // ------------------------------------------------------------------
 // Test context: wraps TaskDb so tests read like `task` CLI
