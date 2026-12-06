@@ -24,6 +24,7 @@ mod annotate;
 mod blocked;
 mod caseless;
 mod completed;
+mod dates;
 mod edge_cases;
 mod filter;
 mod filter_dates;
@@ -106,6 +107,11 @@ impl TestContext {
     /// `task N delete` - delete a single task.
     fn delete_single(&mut self, uuid: &str) -> Result<()> {
         self.state.delete_task_single(uuid.to_string())
+    }
+
+    /// `task export` - all tasks as JSON, optionally including deleted.
+    fn export(&mut self, include_deleted: bool) -> Result<String> {
+        self.state.export_tasks(include_deleted)
     }
 
     /// `task _get N.field` - fetch and inspect one task.
