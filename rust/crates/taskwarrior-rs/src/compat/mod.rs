@@ -28,6 +28,8 @@ mod dates;
 mod edge_cases;
 mod filter;
 mod filter_dates;
+mod pri_sort;
+mod sorting;
 mod task_ops;
 
 // ------------------------------------------------------------------
@@ -112,6 +114,11 @@ impl TestContext {
     /// `task export` - all tasks as JSON, optionally including deleted.
     fn export(&mut self, include_deleted: bool) -> Result<String> {
         self.state.export_tasks(include_deleted)
+    }
+
+    /// `task import` - import a JSON payload, returning the imported count.
+    fn import(&mut self, json: &str) -> Result<usize> {
+        self.state.import_tasks(json.to_string())
     }
 
     /// `task _get N.field` - fetch and inspect one task.
