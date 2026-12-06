@@ -13,13 +13,20 @@ use crate::Result;
 use crate::config::Taskrc;
 use crate::db::TaskDb;
 use crate::models::{CreateTaskParams, TaskSnapshot, TaskStatus, UdaPair, UpdateTaskParams};
+use crate::query_language::{matches_query, task_with};
 use crate::utils::{parse_iso8601, task_snapshot_from_task};
 use taskchampion::{
-    Replica, StorageConfig,
-    chrono::{Duration, Utc},
+    Operations, Replica, Status as TcStatus, StorageConfig, Tag, Uuid,
+    chrono::{Datelike, Duration, TimeZone, Utc},
 };
 
 mod annotate;
+mod blocked;
+mod caseless;
+mod completed;
+mod edge_cases;
+mod filter;
+mod filter_dates;
 mod task_ops;
 
 // ------------------------------------------------------------------
@@ -89,6 +96,16 @@ impl TestContext {
     /// `task N <mods>` - update fields.
     fn update(&mut self, uuid: &str, params: UpdateTaskParams) -> Result<()> {
         self.state.update_task(uuid.to_string(), params)
+    }
+
+    /// `task N done` - complete a single task.
+    fn done(&mut self, uuid: &str) -> Result<()> {
+        self.state.done_task_single(uuid.to_string())
+    }
+
+    /// `task N delete` - delete a single task.
+    fn delete_single(&mut self, uuid: &str) -> Result<()> {
+        self.state.delete_task_single(uuid.to_string())
     }
 
     /// `task _get N.field` - fetch and inspect one task.
