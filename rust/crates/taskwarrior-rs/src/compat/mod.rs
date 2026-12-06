@@ -1,0 +1,159 @@
+//! Compatibility tests translated from Taskwarrior's test suite.
+//!
+//! Each `tw_test_*` ports one upstream test method (or `tw-*.test.sh`
+//! script), cited by the `// upstream:` comment above it, and goes through
+//! the library's public operations. Where the library differs from
+//! Taskwarrior the test keeps upstream's expectation and is marked
+//! `#[ignore = "FAIL: <reason>"]`; every ignored test fails, for that reason,
+//! under `cargo test -p taskwarrior-rs -- --ignored`. Methods with no library
+//! operation to call, and CLI-only methods, have no test. Tests with no
+//! upstream counterpart are `crate_test_*` in `crate_specific.rs`.
+
+use crate::Result;
+use crate::config::Taskrc;
+use crate::db::TaskDb;
+use crate::models::{CreateTaskParams, TaskSnapshot, TaskStatus, UdaPair, UpdateTaskParams};
+use crate::utils::{parse_iso8601, task_snapshot_from_task};
+use taskchampion::{
+    Replica, StorageConfig,
+    chrono::{Duration, Utc},
+};
+
+mod annotate;
+mod task_ops;
+
+// ------------------------------------------------------------------
+// Test context: wraps TaskDb so tests read like `task` CLI
+// ------------------------------------------------------------------
+struct TestContext {
+    state: TaskDb,
+}
+
+impl TestContext {
+    fn new() -> Self {
+        let storage = StorageConfig::InMemory
+            .into_storage()
+            .expect("in-memory storage");
+        Self {
+            state: TaskDb {
+                replica: Some(Replica::new(storage)),
+                config: Taskrc::default(),
+            },
+        }
+    }
+
+    /// `task add <desc> [due:due] [recur:recur] [until:until] [wait:wait]`
+    fn add(
+        &mut self,
+        desc: &str,
+        due: Option<&str>,
+        recur: Option<&str>,
+        until: Option<&str>,
+        wait: Option<&str>,
+    ) -> String {
+        self.state
+            .add_task(CreateTaskParams {
+                description: desc.to_string(),
+                status: TaskStatus::Pending,
+                project: None,
+                priority: None,
+                tags: vec![],
+                due: due.map(|s| s.to_string()),
+                wait: wait.map(|s| s.to_string()),
+                scheduled: None,
+                recurrence: recur.map(|s| s.to_string()),
+                until: until.map(|s| s.to_string()),
+                udas: vec![],
+            })
+            .expect("add_task must not error")
+    }
+
+    /// `task list` - triggers maintenance (GC + recurrence generation)
+    fn maintain(&mut self) {
+        let limit = self.state.recurrence_limit();
+        let replica = self.state.replica.as_mut().expect("replica exists");
+        TaskDb::apply_maintenance(replica, limit).expect("maintenance must not error");
+    }
+
+    /// All tasks as snapshots.
+    fn all_tasks(&mut self) -> Vec<TaskSnapshot> {
+        let replica = self.state.replica.as_mut().expect("replica exists");
+        replica
+            .all_tasks()
+            .expect("all_tasks must not error")
+            .into_iter()
+            .map(|(_, t)| task_snapshot_from_task(t, &self.state.config))
+            .collect()
+    }
+
+    /// `task N <mods>` - update fields.
+    fn update(&mut self, uuid: &str, params: UpdateTaskParams) -> Result<()> {
+        self.state.update_task(uuid.to_string(), params)
+    }
+
+    /// `task _get N.field` - fetch and inspect one task.
+    fn get(&mut self, uuid: &str) -> TaskSnapshot {
+        self.state
+            .get_task(uuid.to_string())
+            .expect("task must exist")
+    }
+
+    /// Reliable future date string for tests.
+    fn due_rfc(&self, days_from_now: i64) -> String {
+        (Utc::now() + Duration::days(days_from_now)).to_rfc3339()
+    }
+
+    /// Good default due for recurring tasks (far enough in the future).
+    fn future_due(&self) -> String {
+        self.due_rfc(30)
+    }
+}
+
+/// Filter out taskchampion virtual tags (all-uppercase, e.g. PENDING, UNBLOCKED).
+fn user_tags(tags: &[String]) -> Vec<&str> {
+    let mut t: Vec<&str> = tags
+        .iter()
+        .map(|s| s.as_str())
+        .filter(|s| s.chars().any(char::is_lowercase))
+        .collect();
+    t.sort();
+    t
+}
+
+fn empty_params() -> CreateTaskParams {
+    CreateTaskParams {
+        description: String::new(),
+        status: TaskStatus::Pending,
+        project: None,
+        priority: None,
+        tags: vec![],
+        due: None,
+        wait: None,
+        scheduled: None,
+        recurrence: None,
+        until: None,
+        udas: vec![],
+    }
+}
+
+fn empty_update() -> UpdateTaskParams {
+    UpdateTaskParams {
+        description: None,
+        status: None,
+        project: None,
+        priority: None,
+        due: None,
+        wait: None,
+        scheduled: None,
+        recurrence: None,
+        until: None,
+        add_tags: vec![],
+        remove_tags: vec![],
+        add_annotation: None,
+        remove_annotations: vec![],
+        add_depends: vec![],
+        remove_depends: vec![],
+        start: None,
+        set_udas: vec![],
+    }
+}

@@ -5,7 +5,7 @@
 The behaviour implemented by this crate — urgency scoring, recurrence,
 the filter/query language, virtual tags, and taskrc defaults — is
 reimplemented from Taskwarrior's documented semantics. The compatibility test
-suite in `src/compat.rs` is translated from Taskwarrior's Python test suite
+suite in `src/compat/` is translated from Taskwarrior's Python test suite
 (`test/*.test.py`).
 
 Taskwarrior is distributed under the MIT License:
