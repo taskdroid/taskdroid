@@ -23,15 +23,19 @@ use taskchampion::{
 mod annotate;
 mod blocked;
 mod caseless;
+mod commands;
 mod completed;
 mod dates;
 mod edge_cases;
 mod filter;
 mod filter_dates;
+mod gc;
 mod import_export;
 mod pri_sort;
+mod purge;
 mod sorting;
 mod task_ops;
+mod undo;
 
 // ------------------------------------------------------------------
 // Test context: wraps TaskDb so tests read like `task` CLI
