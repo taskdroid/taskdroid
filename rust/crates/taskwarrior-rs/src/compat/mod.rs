@@ -39,6 +39,8 @@ mod sorting;
 mod task_ops;
 mod udas;
 mod undo;
+mod unicode;
+mod unusual_task;
 
 // ------------------------------------------------------------------
 // Test context: wraps TaskDb so tests read like `task` CLI
