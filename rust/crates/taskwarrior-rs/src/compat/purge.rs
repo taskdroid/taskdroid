@@ -1,13 +1,14 @@
 //! Purge-scenario compatibility tests.
 //!
-//! Ported from Taskwarrior's `purge.test.py`. `TaskDb` has no purge
-//! operation, so `TestDelete` (explicit `task <uuid> purge`) has no library
-//! call to translate to; it has no test rather than being emulated with
-//! taskchampion's `Replica::delete_task`. Only the automatic purge on sync
-//! is testable through the library.
+//! Ported from Taskwarrior's `purge.test.py`. Only the automatic purge on
+//! sync is testable through the library.
 
 #[allow(unused_imports)]
 use super::*;
+
+// gap: purge.test.py::TestDelete::*
+//   Explicit `task <uuid> purge`: TaskDb has no purge operation (and it is
+//   not emulated with taskchampion's Replica::delete_task).
 
 fn exists(ctx: &mut TestContext, uuid: &str) -> bool {
     ctx.state.get_task(uuid.to_string()).is_ok()

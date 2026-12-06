@@ -11,6 +11,12 @@ use std::str::FromStr;
 // n/a: import-v2.test.py::TestImport::test_import_v2
 //   Imports Taskwarrior 2.x pending.data / completed.data files; the library
 //   reads TW3 JSON only.
+// n/a: import.test.py::TestImport::test_import_file,
+//      import.test.py::TestBug1441::test_import_filename
+//   Importing from a file argument: the CLI reads the file.
+// gap: import.test.py::TestImport::test_import_duplicate_uuid_in_input
+//   Upstream warns that the input repeats a uuid; import_tasks has no
+//   duplicate detection or warning channel.
 
 // ==================================================================
 // TestExport (TW: export.test.py)

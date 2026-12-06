@@ -17,6 +17,12 @@ use super::*;
 use crate::query::{Pagination, Query, SortSpec, TaskFilter};
 use taskchampion::chrono::Local;
 
+// gap: recurrence.test.py::TestRecurrenceSorting::*
+//   Sorting by recurrence: no SortField for it.
+// gap: recurrence.test.py::TestAppendPrependRecurrence::*
+//   Editing an instance and propagating to the series ("y"): the library
+//   has no propagate option.
+
 /// Local midnight `days` days from today, as RFC 3339.
 pub(super) fn local_midnight(days: i64) -> String {
     let date = Local::now().date_naive() + Duration::days(days);

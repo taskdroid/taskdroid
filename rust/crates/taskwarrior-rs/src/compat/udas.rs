@@ -7,6 +7,10 @@
 #[allow(unused_imports)]
 use super::*;
 
+// n/a: uda.test.py::TestUdaCommand::{test_uda_command, test_uda_helper_command},
+//      uda.test.py::TestUdaCommandOrphans::test_uda_command_orphans
+//   The `udas` / `_udas` command listings.
+
 // ------------------------------------------------------------------
 // Helpers
 // ------------------------------------------------------------------

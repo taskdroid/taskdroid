@@ -14,6 +14,9 @@ use super::*;
 
 use taskchampion::chrono::DateTime;
 
+// n/a: due.test.py::TestDue::test_due
+//   The colour of due tasks in `list`.
+
 /// Build a pending task with an explicit due date.
 fn due_task(description: &str, due: DateTime<Utc>) -> taskchampion::Task {
     task_with(&[

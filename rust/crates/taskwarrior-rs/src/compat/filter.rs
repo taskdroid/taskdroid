@@ -14,6 +14,9 @@ use super::*;
 use taskchampion::Annotation;
 use taskchampion::chrono::DateTime;
 
+// n/a: filter.test.py::TestEmptyFilter::*
+//   The CLI's empty-filter warning and error for write commands.
+
 // ------------------------------------------------------------------
 // Task builder
 //
@@ -1095,6 +1098,11 @@ fn tw_test_filter_bug1630_attribute_no_modifier_with_duration() {
 // filter.test.py :: TestBug1915
 // ==================================================================
 
+// not ported: filter.test.py::TestBug1915::{test_complex_and_or_query_variant_three,
+//      test_complex_and_or_query_variant_four,
+//      test_complex_and_or_query_variant_eight}
+//   Upstream expectedFailure.
+
 fn and_or_fixture() -> Vec<taskchampion::Task> {
     vec![
         spec("thingA").project("A").build(),
@@ -1579,6 +1587,13 @@ fn tw_test_operators_quantity_urgency_smaller_equal() {
 // ==================================================================
 // project.test.py :: TestProjects (filter-owned parts)
 // ==================================================================
+
+// n/a: project.test.py::TestProjects::{test_project_summary_count,
+//      test_project_progress, test_project_indentation,
+//      test_project_indentation_in_summary, test_project_helper},
+//      project.test.py::TestBug605::*, project.test.py::TestBug899::*,
+//      project.test.py::TestBug1904::*
+//   Project reports, the `_projects` helper and "N% complete" feedback.
 
 // upstream: project.test.py::TestProjects::test_project_spaces
 #[test]

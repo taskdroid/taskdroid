@@ -4,14 +4,13 @@
 //! configuration problems; the library's equivalent is `Taskrc::validate`.
 //! `_get rc.name` maps to `TaskDb::get_config_value`. Also ports the `show`
 //! complaints of `show.test.py` and `custom.config.test.py`.
-//!
-//! n/a (CLI command handling):
-//! - `test_config_completion`: the `_config` helper's variable list.
-//! - `test_config_nothing`: `task config` with no arguments.
-//! - `test_config_no_change`: `task config foo` with no entry to remove.
 
 #[allow(unused_imports)]
 use super::*;
+
+// n/a: configuration.test.py::TestConfiguration::{test_config_completion,
+//      test_config_nothing, test_config_no_change}
+//   The `_config` helper and `task config` argument handling.
 
 // upstream: configuration.test.py::TestConfiguration::test_default_config
 #[test]
@@ -73,11 +72,16 @@ fn tw_test_config_unmolested_2() {
 // ==================================================================
 // show.test.py
 //
-// `show`'s "unrecognized variables" report is `Taskrc::validate`. n/a:
-// `test_show_no_arg`, `test_show_all_arg`, `test_show_one_arg`,
-// `test_show_error_on_multi_args` and `TestShowHelperCommand` (listing and
-// argument handling of the `show` / `_show` commands).
+// `show`'s "unrecognized variables" report is `Taskrc::validate`.
 // ==================================================================
+
+// n/a: show.test.py::TestShowCommand::{test_show_no_arg, test_show_all_arg,
+//      test_show_one_arg, test_show_error_on_multi_args},
+//      show.test.py::TestShowHelperCommand::test_show_helper_no_arg
+//   Listing and argument handling of the `show` / `_show` commands.
+// n/a: custom.config.test.py::TestCustomConfig::{test_show_alias, test_show,
+//      test_show_report_overdue}
+//   `show` output rendering.
 
 fn unrecognized(issues: &[crate::config::ConfigIssue], key: &str) -> bool {
     issues.iter().any(|i| {

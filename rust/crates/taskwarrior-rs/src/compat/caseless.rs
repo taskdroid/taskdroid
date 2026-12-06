@@ -4,15 +4,15 @@
 //! runs through `query_tasks` with `search_term`, the library's real filter
 //! path, under `search.case.sensitive` yes and no. `ls` filters
 //! `status:pending`.
-//!
-//! `test_description_substitution` and `test_annotation_substitution` are
-//! not ported: they exercise `modify /from/to/` substitution, and the library
-//! has no substitution operation to call.
 
 #[allow(unused_imports)]
 use super::*;
 
 use crate::query::{Pagination, Query, SortSpec, TaskFilter};
+
+// n/a: caseless.test.py::TestCaseless::{test_description_substitution,
+//      test_annotation_substitution}
+//   `modify /from/to/` substitution is CLI syntax.
 
 /// setUp: `add one two three`, `1 annotate four five six`.
 fn caseless_setup() -> TestContext {

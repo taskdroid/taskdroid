@@ -162,7 +162,8 @@ macro_rules! datetime_negative {
     };
 }
 
-// TestIncorrectDate scenarios (upstream @unittest.skip: "-2014-07-07" omitted).
+// not ported: datetime-negative.test.py::TestIncorrectDate::test_set_incorrect_datetime_negative_in_YYYY_MM_DD
+//   Upstream @unittest.skip (#2996).
 // upstream: datetime-negative.test.py::TestIncorrectDate::test_set_incorrect_datetime_randomstring
 datetime_negative!(tw_test_datetime_negative_random, ["random"]);
 // upstream: datetime-negative.test.py::TestIncorrectDate::test_set_incorrect_datetime_missing_day_in_YYYY_MM_DD
@@ -236,7 +237,8 @@ datetime_negative!(
     ["2014-99"]
 );
 
-// TestIncorrectTime scenarios (upstream @unittest.skip: negative-hours forms omitted).
+// not ported: datetime-negative.test.py::TestIncorrectTime::test_set_incorrect_datetime_negative_hours_*
+//   Upstream @unittest.skip (#2996).
 // upstream: datetime-negative.test.py::TestIncorrectTime::test_set_incorrect_datetime_hour_overflow_in_hh_mm
 // upstream: datetime-negative.test.py::TestIncorrectTime::test_set_incorrect_datetime_huge_hour_overflow_in_hh_mm
 datetime_negative!(

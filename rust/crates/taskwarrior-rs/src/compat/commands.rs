@@ -1,9 +1,7 @@
 //! Command-scenario compatibility tests.
 //!
 //! Ported from Taskwarrior's `bulk`, `count`, `limit`, `oldest`, `start` and
-//! `tw-3527` upstream tests.  `commands.test.py` itself only exercises CLI
-//! dispatch and report rendering, so it has no library port.
-//! CLI-only assertions (confirmation prompts, report formatting, `_get`
+//! `tw-3527` upstream tests. CLI-only assertions (confirmation prompts, report formatting, `_get`
 //! output wording) are replaced with assertions on task state, query
 //! pagination, export JSON and start/stop behaviour.
 
@@ -11,6 +9,17 @@
 use super::*;
 
 use crate::query::{Pagination, Query, QueryResult, SortField, SortSpec, TaskFilter};
+
+// n/a: commands.test.py::*
+//   CLI dispatch and report rendering.
+// n/a: bulk.test.py::TestBulk::{test_bulk_confirmations_single_confirmation_off,
+//      test_bulk_confirmations_single_confirmation_on,
+//      test_bulk_confirmations_double_confirmation_off,
+//      test_bulk_confirmations_double_confirmation_on,
+//      test_bulk_confirmations_bulk_confirmation_off, test_bulk_delete_no_tests,
+//      test_bulk_delete_all_tests, test_bulk_delete_quit_tests},
+//      bulk.test.py::TestBugBulk::test_bulk_quit
+//   The confirmation prompts of bulk commands and their answers.
 
 fn all_filter() -> TaskFilter {
     TaskFilter {

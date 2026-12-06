@@ -3,17 +3,19 @@
 //! Each script is one scenario; `task <filter> list` / `count` are
 //! `query_tasks` calls with the filter text as the search term, `_get` reads
 //! the `get_task` snapshot, and `export` / `import` are the library's.
-//!
-//! Not ported: `tw-1643.test.sh`, `tw-2550.test.sh` (contexts; the library has
-//! no context concept), `tw-1895.test.sh`, `tw-2189.test.sh`,
-//! `tw-2257.test.sh` (CLI parsing of `description:`, quoting and `rc.`
-//! arguments), `tw-2429.test.sh` (the "more urgent" nag) and
-//! `tw-2514.test.sh` (the journal duration rendered by `info`).
 
 #[allow(unused_imports)]
 use super::*;
 
 use crate::query::{Pagination, Query, SortSpec, TaskFilter};
+
+// n/a: tw-1643.test.sh, tw-2550.test.sh
+//   Contexts are application state; the library supplies the filter
+//   language and taskrc access.
+// n/a: tw-1895.test.sh, tw-2189.test.sh, tw-2257.test.sh
+//   CLI parsing of `description:`, quoting and `rc.` arguments.
+// n/a: tw-2429.test.sh, tw-2514.test.sh
+//   The "more urgent" nag, and the journal duration rendered by `info`.
 
 /// `task <filter> list` over the given status: matching descriptions.
 fn listed(ctx: &mut TestContext, filter: &str, status: Option<TaskStatus>) -> Vec<String> {

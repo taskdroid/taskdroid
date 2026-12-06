@@ -1,13 +1,13 @@
 //! unicode compatibility tests.
 //!
-//! Ported from Taskwarrior's Python suite: `unicode.test.py`.
-//!
-//! `test_unicode_escape1` / `test_unicode_escape2` are n/a: `U+NNNN` and
-//! `\uNNNN` are expanded by Taskwarrior's CLI lexer before the description
-//! reaches the task, and the library takes descriptions verbatim.
+//! Ported from Taskwarrior's `unicode.test.py`.
 
 #[allow(unused_imports)]
 use super::*;
+
+// n/a: unicode.test.py::TestUnicode::{test_unicode_escape1, test_unicode_escape2}
+//   `U+NNNN` and `\uNNNN` are expanded by the CLI lexer; the library takes
+//   descriptions verbatim.
 
 // ==================================================================
 // unicode.test.py :: TestUnicode

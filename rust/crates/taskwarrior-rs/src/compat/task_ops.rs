@@ -126,6 +126,8 @@ fn tw_test_tag_manipulation() {
 // gap: tag.test.py::TestBug1700::test_tags_overwrite
 //   `tags:tag2,tag3` replaces the tag set; the library has no replace-tags
 //   operation.
+// gap: tag.test.py::TestTags::test_tag_bulk_removal
+//   `tags:` clears the tag set; the library has no clear-tags operation.
 
 // n/a: modify.test.py::TestBug1306::test_mod_before_add
 //   `project:PROJ add foo` is CLI argument reordering (a filter before

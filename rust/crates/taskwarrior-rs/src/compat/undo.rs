@@ -1,11 +1,14 @@
 //! Compatibility tests translated from Taskwarrior's `undo.test.py`.
 //!
 //! The library exposes undo through `TaskDb::undo` (a thin wrapper over
-//! taskchampion's undo points).  CLI-only assertions about the wording of
-//! `undo`'s change log are not library-observable.
+//! taskchampion's undo points).
 
 #[allow(unused_imports)]
 use super::*;
+
+// n/a: undo.test.py::TestUndo::test_undo_en_passant,
+//      undo.test.py::TestUndoStyle::test_undo_output
+//   `undo` rejecting extra arguments, and the change-log text.
 
 // upstream: undo.test.py::TestUndo::test_add_undo
 #[test]

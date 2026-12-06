@@ -3,6 +3,14 @@
 #[allow(unused_imports)]
 use super::*;
 
+// n/a: annotate.test.py::TestAnnotate::test_annotate_dateformat,
+//      annotate.test.py::TestAnnotationWrapping::*,
+//      annotate.test.py::TestBug495::test_double_hyphen_annotation
+//   Report rendering of annotations and the CLI's `--` handling.
+// n/a: annotate.test.py::TestAnnotation::{test_filterless_annotate_decline,
+//      test_filterless_annotate}
+//   The confirmation prompt for `annotate` without a filter.
+
 // ==================================================================
 // TestAnnotate (TW: annotate.test.py :: TestAnnotate)
 //

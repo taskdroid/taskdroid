@@ -14,6 +14,10 @@
 #[allow(unused_imports)]
 use super::*;
 
+// n/a: context.test.py::*
+//   Contexts are application state (Taskdroid keeps its own); the library
+//   supplies the filter language and taskrc access they build on.
+
 // ==================================================================
 // feature.default.project.test.py :: TestDefaultProject (Bug 1023)
 // ==================================================================

@@ -1,16 +1,16 @@
 //! Sorting compatibility tests.
 //!
-//! Ported from Taskwarrior's `sorting.test.py` and `datesort.test.py`
-//! (`uda_sort.test.py` is a gap: no UDA sort field). CLI/report formatting and
-//! multi-column report sort syntax are not representable through the Rust
-//! query API; scenarios are mapped to `Query` sort/pagination behaviour where
-//! possible. Unsupported sort fields or filter operators are recorded as
-//! ignored known gaps.
+//! Ported from Taskwarrior's `sorting.test.py` and `datesort.test.py`.
+//! Report sorts map to `Query` sort and pagination; sorts with no `SortField`
+//! have no test.
 
 #[allow(unused_imports)]
 use super::*;
 
 use crate::query::{Pagination, Query, QueryResult, SortField, SortSpec, TaskFilter};
+
+// gap: uda_sort.test.py::*, uda.test.py::TestBug1063::test_sortable_uda
+//   Sorting by a UDA: SortField has no UDA variant.
 
 fn all_filter() -> TaskFilter {
     TaskFilter {
