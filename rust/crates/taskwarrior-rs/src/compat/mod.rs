@@ -11,7 +11,7 @@
 
 use crate::Result;
 use crate::config::Taskrc;
-use crate::db::TaskDb;
+use crate::db::{RecurrenceRule, TaskDb, due_for_index};
 use crate::models::{CreateTaskParams, TaskSnapshot, TaskStatus, UdaPair, UpdateTaskParams};
 use crate::query_language::{matches_query, task_with};
 use crate::utils::{parse_iso8601, task_snapshot_from_task};
@@ -27,6 +27,7 @@ mod commands;
 mod completed;
 mod config;
 mod configuration;
+mod crate_specific;
 mod dates;
 mod dependencies;
 mod edge_cases;
