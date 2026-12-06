@@ -40,6 +40,7 @@ mod purge;
 mod recurrence;
 mod sorting;
 mod task_ops;
+mod tw_scripts;
 mod udas;
 mod undo;
 mod unicode;
