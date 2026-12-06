@@ -28,6 +28,7 @@ mod completed;
 mod config;
 mod configuration;
 mod dates;
+mod dependencies;
 mod edge_cases;
 mod feature_recurrence;
 mod filter;
@@ -45,6 +46,7 @@ mod unicode;
 mod unusual_task;
 mod urgency;
 mod urgency_inherit;
+mod virtual_tags;
 
 // ------------------------------------------------------------------
 // Test context: wraps TaskDb so tests read like `task` CLI
