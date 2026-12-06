@@ -25,6 +25,8 @@ mod blocked;
 mod caseless;
 mod commands;
 mod completed;
+mod config;
+mod configuration;
 mod dates;
 mod edge_cases;
 mod filter;
@@ -132,6 +134,17 @@ impl TestContext {
         self.state
             .get_task(uuid.to_string())
             .expect("task must exist")
+    }
+
+    /// Pending children of a template (parent_uuid match).
+    fn pending_children(&mut self, parent_uuid: &str) -> Vec<TaskSnapshot> {
+        self.all_tasks()
+            .into_iter()
+            .filter(|t| {
+                t.core.parent_uuid.as_deref() == Some(parent_uuid)
+                    && t.core.status == TaskStatus::Pending
+            })
+            .collect()
     }
 
     /// Reliable future date string for tests.
