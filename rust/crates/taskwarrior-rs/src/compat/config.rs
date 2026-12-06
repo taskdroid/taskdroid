@@ -356,3 +356,38 @@ fn tw_test_priority_specified() {
     );
     assert_defaults(&task, "priority specified", "PROJECT", "L");
 }
+
+// ==================================================================
+// project.test.py :: TestBug1267
+// ==================================================================
+
+/// `add proj: 'Add cream'` with default.project set: `ls` does not show
+/// MakePudding.
+fn add_with_empty_project(ctx: &mut TestContext) {
+    let uuid = ctx
+        .state
+        .add_task(CreateTaskParams {
+            description: "Add cream".into(),
+            project: Some(String::new()),
+            ..empty_params()
+        })
+        .expect("add proj: 'Add cream'");
+    assert_ne!(ctx.get(&uuid).core.project.as_deref(), Some("MakePudding"));
+}
+
+// upstream: project.test.py::TestBug1267::test_add_task_no_project_with_default
+#[test]
+fn tw_test_add_task_no_project_with_default() {
+    let mut ctx = TestContext::new();
+    // `rc.default.project=MakePudding add proj: ...`
+    ctx.state.config.set("default.project", "MakePudding");
+    add_with_empty_project(&mut ctx);
+}
+
+// upstream: project.test.py::TestBug1267::test_add_task_no_project_with_default_rcfile
+#[test]
+fn tw_test_add_task_no_project_with_default_rcfile() {
+    let mut ctx = TestContext::new();
+    ctx.state.config.set("default.project", "MakePudding");
+    add_with_empty_project(&mut ctx);
+}

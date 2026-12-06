@@ -1237,3 +1237,182 @@ fn tw_test_enpassant_multiple() {
         );
     }
 }
+
+// ==================================================================
+// uuid.test.py :: TestUUID, TestBug954
+// ==================================================================
+
+/// TestUUID::setUp: the ten imported tasks.
+fn uuid_fixture() -> TestContext {
+    let mut ctx = TestContext::new();
+    ctx.import(
+        r#"[
+        {"description":"one", "entry":"1315260230", "status":"pending", "uuid":"9deed7ca-843d-4259-b2c4-40ce73e8e4f3"},
+        {"description":"two", "entry":"1315260230", "status":"pending", "uuid":"0f4c83d2-552f-4108-ae3f-ccc7959f84a3"},
+        {"description":"three", "entry":"1315260230", "status":"pending", "uuid":"aa4abef1-1dc5-4a43-b6a0-7872df3094bb"},
+        {"description":"four", "end":"1315260230", "entry":"1315260230", "status":"completed", "uuid":"ea3b4822-574c-464b-8025-7f7be9f3cc57"},
+        {"description":"ssttaarrtt", "entry":"1315335826", "start":"1315338535", "status":"pending", "uuid":"d71d3566-7a6b-4c32-8f0b-6de75bb9397b"},
+        {"description":"five", "end":"1315260230", "entry":"1315260230", "status":"completed", "uuid":"0f38b97e-3081-4e75-a1be-65ed3712ea4d"},
+        {"description":"six", "end":"1315338826", "entry":"1315338726", "status":"completed", "uuid":"12345678-1234-1234-1234-123456789012"},
+        {"description":"seven", "end":"1315338826", "entry":"1315338726", "status":"completed", "uuid":"abcdefab-abcd-abcd-abcd-abcdefabcdef"},
+        {"description":"eenndd", "end":"1315335841", "entry":"1315335841", "start":"1315338516", "status":"completed", "uuid":"727baa6c-65b8-485e-a810-e133e3cd83dc"},
+        {"description":"UUNNDDOO", "end":"1315338626", "entry":"1315338626", "status":"completed", "uuid":"c1361003-948e-43e8-85c8-15d28dc3c71c"}
+        ]"#,
+    )
+    .expect("import -");
+    ctx
+}
+
+/// `<uuid> modify <description>`
+fn modify_description(ctx: &mut TestContext, uuid: &str, description: &str) {
+    ctx.update(
+        uuid,
+        UpdateTaskParams {
+            description: Some(description.into()),
+            ..empty_update()
+        },
+    )
+    .expect("modify");
+}
+
+/// `<uuid> modify status:<status>`
+fn modify_status(ctx: &mut TestContext, uuid: &str, status: TaskStatus) {
+    ctx.update(
+        uuid,
+        UpdateTaskParams {
+            status: Some(status),
+            ..empty_update()
+        },
+    )
+    .expect("modify status");
+}
+
+/// Descriptions of the tasks with `status` (the `list` / `completed` reports).
+fn descriptions_with(ctx: &mut TestContext, status: TaskStatus) -> Vec<String> {
+    ctx.all_tasks()
+        .into_iter()
+        .filter(|t| t.core.status == status)
+        .map(|t| t.core.description)
+        .collect()
+}
+
+// upstream: uuid.test.py::TestUUID::test_uuid_modify_pending
+#[test]
+fn tw_test_uuid_modify_pending() {
+    let mut ctx = uuid_fixture();
+    modify_description(&mut ctx, "9deed7ca-843d-4259-b2c4-40ce73e8e4f3", "ONE");
+    // `2 modify TWO`: task 2 is `two`.
+    modify_description(&mut ctx, "0f4c83d2-552f-4108-ae3f-ccc7959f84a3", "TWO");
+    let mut listed = descriptions_with(&mut ctx, TaskStatus::Pending);
+    listed.sort();
+    assert_eq!(listed, ["ONE", "TWO", "ssttaarrtt", "three"]);
+}
+
+// upstream: uuid.test.py::TestUUID::test_uuid_modify_completed
+#[test]
+fn tw_test_uuid_modify_completed() {
+    let mut ctx = uuid_fixture();
+    modify_description(&mut ctx, "ea3b4822-574c-464b-8025-7f7be9f3cc57", "FOUR");
+    let mut completed = descriptions_with(&mut ctx, TaskStatus::Completed);
+    completed.sort();
+    assert_eq!(
+        completed,
+        ["FOUR", "UUNNDDOO", "eenndd", "five", "seven", "six"]
+    );
+}
+
+// upstream: uuid.test.py::TestUUID::test_uuid_modify_status
+#[test]
+fn tw_test_uuid_modify_status() {
+    let mut ctx = uuid_fixture();
+    modify_status(
+        &mut ctx,
+        "c1361003-948e-43e8-85c8-15d28dc3c71c",
+        TaskStatus::Pending,
+    );
+    assert!(descriptions_with(&mut ctx, TaskStatus::Pending).contains(&"UUNNDDOO".into()));
+    assert!(!descriptions_with(&mut ctx, TaskStatus::Completed).contains(&"UUNNDDOO".into()));
+}
+
+// gap: uuid.test.py::TestUUID::{test_uuid_modify_start, test_uuid_modify_end,
+//      test_uuid_modify_start_end}
+//   Setting `start:`, `end:` or `entry:` to a date: UpdateTaskParams has no
+//   date for start and no end or entry field.
+// n/a: uuid.test.py::TestUUID::{test_numerical_short_uuid,
+//      test_alpha_short_uuid}
+//   Short uuid prefixes are CLI identifier resolution; the library takes
+//   full uuids.
+
+/// `<uuid> modify status:completed`, `_get <uuid>.status`, `<uuid> export`.
+fn assert_completed_by_uuid(uuid: &str, description: &str) {
+    let mut ctx = uuid_fixture();
+    modify_status(&mut ctx, uuid, TaskStatus::Completed);
+    assert_eq!(ctx.get(uuid).core.status, TaskStatus::Completed);
+    let exported: serde_json::Value =
+        serde_json::from_str(&ctx.export(false).expect("export")).expect("json");
+    let task = exported
+        .as_array()
+        .expect("array")
+        .iter()
+        .find(|t| t["uuid"] == uuid)
+        .expect("exported by uuid");
+    assert_eq!(task["description"], description);
+}
+
+// upstream: uuid.test.py::TestUUID::test_numerical_uuid
+#[test]
+fn tw_test_numerical_uuid() {
+    assert_completed_by_uuid("12345678-1234-1234-1234-123456789012", "six");
+}
+
+// upstream: uuid.test.py::TestUUID::test_alpha_uuid
+#[test]
+fn tw_test_alpha_uuid() {
+    assert_completed_by_uuid("abcdefab-abcd-abcd-abcd-abcdefabcdef", "seven");
+}
+
+// upstream: uuid.test.py::TestBug954::test_deletion_by_uuid
+#[test]
+fn tw_test_deletion_by_uuid() {
+    let mut ctx = TestContext::new();
+    let uuid = ctx.add("foo", None, None, None, None);
+    // `<uuid> delete`: "Deleting task 1 'foo'"
+    ctx.delete_single(&uuid).expect("delete by uuid");
+    assert_eq!(ctx.get(&uuid).core.status, TaskStatus::Deleted);
+}
+
+// upstream: uuid.test.py::TestBug954::test_deletion_by_missing_uuid
+#[test]
+#[ignore = "FAIL: deleting a uuid that matches no task returns Ok; upstream fails with \"No tasks specified.\""]
+fn tw_test_deletion_by_missing_uuid() {
+    let mut ctx = TestContext::new();
+    ctx.add("foo", None, None, None, None);
+    let err = ctx
+        .delete_single("874e146d-07a2-2d2c-7808-a76e74b1a332")
+        .expect_err("deleting a missing uuid must fail")
+        .to_string();
+    assert!(err.contains("No tasks specified."), "got: {err}");
+}
+
+// ==================================================================
+// project.test.py :: TestBug555
+// ==================================================================
+
+// upstream: project.test.py::TestBug555::test_log_with_project_segfault
+#[test]
+fn tw_test_log_with_project() {
+    let mut ctx = TestContext::new();
+    // `log description project:p`: "Logged task"
+    let uuid = ctx
+        .state
+        .add_task(CreateTaskParams {
+            description: "description".into(),
+            status: TaskStatus::Completed,
+            project: Some("p".into()),
+            ..empty_params()
+        })
+        .expect("log description project:p");
+    let task = ctx.get(&uuid);
+    assert_eq!(task.core.status, TaskStatus::Completed);
+    assert_eq!(task.core.project.as_deref(), Some("p"));
+}
