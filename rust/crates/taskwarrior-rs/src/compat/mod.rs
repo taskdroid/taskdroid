@@ -35,6 +35,7 @@ mod pri_sort;
 mod purge;
 mod sorting;
 mod task_ops;
+mod udas;
 mod undo;
 
 // ------------------------------------------------------------------
