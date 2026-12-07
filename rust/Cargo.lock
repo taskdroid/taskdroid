@@ -2936,12 +2936,12 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "chrono",
  "flutter_rust_bridge",
  "flutter_rust_bridge_codegen",
  "serde",
  "serde_json",
  "taskchampion",
+ "taskwarrior-rs",
  "tokio",
  "tracing",
  "ureq",
@@ -3530,6 +3530,17 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "taskwarrior-rs"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "taskchampion",
+ "tracing",
 ]
 
 [[package]]

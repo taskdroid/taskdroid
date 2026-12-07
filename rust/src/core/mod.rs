@@ -1,21 +1,14 @@
-pub mod config;
-pub mod error;
+//! App-local glue around the `taskwarrior-rs` library crate.
+//!
+//! Taskwarrior domain logic (taskrc config, urgency, recurrence, filters, JSON
+//! import/export) lives in the `taskwarrior-rs` crate. This module re-exports
+//! it so existing `crate::core::...` paths keep resolving, and keeps the parts
+//! that are specific to this app: the async worker thread (`manager`) and the
+//! Android TLS trust-store setup (`tls`).
+
+pub use taskwarrior_rs::*;
+
 pub mod manager;
-pub mod models;
-pub mod query;
-mod query_language;
 pub(crate) mod tls;
-mod tw_json;
-pub mod utils;
 
-#[cfg(test)]
-mod compat;
-
-pub use config::{ConfigIssue, IssueKind, Taskrc};
-pub use error::{Result, TaskError};
 pub use manager::TaskManager;
-pub use models::{
-    CreateTaskParams, TaskAnnotation, TaskComputed, TaskCore, TaskSnapshot, TaskStatus, UdaPair,
-    UpdateTaskParams,
-};
-pub use query::{Pagination, Query, QueryResult, SortField, SortSpec, TaskFilter};

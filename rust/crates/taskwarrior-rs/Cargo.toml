@@ -1,0 +1,20 @@
+[package]
+name = "taskwarrior-rs"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+description = "Taskwarrior semantics for TaskChampion: taskrc config, urgency, recurrence, virtual tags, filter language, and TW3 JSON import/export"
+repository = "https://github.com/taskdroid/taskdroid"
+keywords = ["taskwarrior", "taskchampion", "tasks", "todo"]
+categories = ["command-line-utilities"]
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+chrono = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+taskchampion = "2.0.3"
+tracing = "0.1.41"

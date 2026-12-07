@@ -182,11 +182,12 @@ pub fn format_iso8601(dt: DateTime<Utc>) -> String {
     dt.to_rfc3339()
 }
 
-pub(crate) fn calculate_urgency(
-    t: &taskchampion::Task,
-    now: DateTime<Utc>,
-    config: &Taskrc,
-) -> f32 {
+/// Computes the Taskwarrior urgency score for a single task.
+///
+/// Coefficients come from the taskrc, so the result reflects the user's
+/// configuration. Dependency inheritance is not applied here; use
+/// [`calculate_urgency_with_inheritance`] for that.
+pub fn calculate_urgency(t: &taskchampion::Task, now: DateTime<Utc>, config: &Taskrc) -> f32 {
     let c_due = config.get_float("urgency.due.coefficient", 12.0);
     let c_blocking = config.get_float("urgency.blocking.coefficient", 8.0);
     let c_active = config.get_float("urgency.active.coefficient", 4.0);
@@ -270,7 +271,9 @@ pub(crate) fn calculate_urgency(
     urgency
 }
 
-pub(crate) fn calculate_urgency_with_inheritance(
+/// Computes urgency, adding the urgency of the tasks a task blocks when
+/// `urgency.inherit` is enabled.
+pub fn calculate_urgency_with_inheritance(
     t: &taskchampion::Task,
     now: DateTime<Utc>,
     config: &Taskrc,
@@ -423,7 +426,7 @@ fn task_has_value(t: &taskchampion::Task, key: &str) -> bool {
 }
 
 /// Names Taskwarrior treats as virtual tags rather than real user tags.
-pub(crate) fn is_virtual_tag_name(tag: &str) -> bool {
+pub fn is_virtual_tag_name(tag: &str) -> bool {
     matches!(
         tag,
         "BLOCKED"
