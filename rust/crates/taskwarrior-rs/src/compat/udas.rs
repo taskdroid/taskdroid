@@ -41,8 +41,7 @@ fn add_task_with_uda(ctx: &mut TestContext, desc: &str, uda_key: &str, uda_value
 fn task_matches(ctx: &mut TestContext, uuid: &str, query: &str) -> bool {
     let replica = ctx.state.replica.as_mut().expect("replica");
     let task_uuid = uuid.parse::<taskchampion::Uuid>().expect("parse uuid");
-    let task = replica
-        .get_task(task_uuid)
+    let task = block_on(replica.get_task(task_uuid))
         .expect("get task")
         .expect("task exists");
     matches_query(&task, query)

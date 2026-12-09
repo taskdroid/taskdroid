@@ -1412,14 +1412,11 @@ pub(crate) fn task_with(fields: &[(&str, &str)]) -> taskchampion::Task {
     use std::str::FromStr;
     use taskchampion::Tag;
 
-    let mut replica = taskchampion::Replica::new(
-        taskchampion::StorageConfig::InMemory
-            .into_storage()
-            .unwrap(),
-    );
+    use crate::test_support::block_on;
+    let mut replica = crate::replica::Replica::new(crate::replica::Storage::in_memory());
     let mut ops = taskchampion::Operations::new();
     let uuid = taskchampion::Uuid::new_v4();
-    let mut task = replica.create_task(uuid, &mut ops).unwrap();
+    let mut task = block_on(replica.create_task(uuid, &mut ops)).unwrap();
     task.set_description("test task".into(), &mut ops).unwrap();
     task.set_status(taskchampion::Status::Pending, &mut ops)
         .unwrap();
@@ -1469,8 +1466,8 @@ pub(crate) fn task_with(fields: &[(&str, &str)]) -> taskchampion::Task {
         }
     }
 
-    replica.commit_operations(ops).unwrap();
-    replica.get_task(uuid).unwrap().unwrap()
+    block_on(replica.commit_operations(ops)).unwrap();
+    block_on(replica.get_task(uuid)).unwrap().unwrap()
 }
 
 #[cfg(test)]
@@ -1913,15 +1910,12 @@ mod tests {
 
     #[test]
     fn flag_annotated() {
+        use crate::test_support::block_on;
         use taskchampion::Annotation;
-        let mut replica = taskchampion::Replica::new(
-            taskchampion::StorageConfig::InMemory
-                .into_storage()
-                .unwrap(),
-        );
+        let mut replica = crate::replica::Replica::new(crate::replica::Storage::in_memory());
         let mut ops = taskchampion::Operations::new();
         let uuid = taskchampion::Uuid::new_v4();
-        let mut task = replica.create_task(uuid, &mut ops).unwrap();
+        let mut task = block_on(replica.create_task(uuid, &mut ops)).unwrap();
         task.set_description("test".into(), &mut ops).unwrap();
         task.set_status(TcStatus::Pending, &mut ops).unwrap();
         task.add_annotation(
@@ -1932,8 +1926,8 @@ mod tests {
             &mut ops,
         )
         .unwrap();
-        replica.commit_operations(ops).unwrap();
-        let task = replica.get_task(uuid).unwrap().unwrap();
+        block_on(replica.commit_operations(ops)).unwrap();
+        let task = block_on(replica.get_task(uuid)).unwrap().unwrap();
 
         assert!(
             matches_query(&task, "+ANNOTATED"),

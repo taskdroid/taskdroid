@@ -14,9 +14,11 @@ use crate::config::Taskrc;
 use crate::db::{RecurrenceRule, TaskDb, due_for_index};
 use crate::models::{CreateTaskParams, TaskSnapshot, TaskStatus, UdaPair, UpdateTaskParams};
 use crate::query_language::{matches_query, task_with};
+use crate::replica::{Replica, Storage};
+use crate::test_support::{BlockingTaskDb, block_on};
 use crate::utils::{parse_iso8601, task_snapshot_from_task};
 use taskchampion::{
-    Operations, Replica, Status as TcStatus, StorageConfig, Tag, Uuid,
+    Operations, Status as TcStatus, Tag, Uuid,
     chrono::{Datelike, Duration, TimeZone, Utc, Weekday},
 };
 
@@ -55,19 +57,16 @@ mod virtual_tags;
 // Test context: wraps TaskDb so tests read like `task` CLI
 // ------------------------------------------------------------------
 struct TestContext {
-    state: TaskDb,
+    state: BlockingTaskDb,
 }
 
 impl TestContext {
     fn new() -> Self {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
         Self {
-            state: TaskDb {
-                replica: Some(Replica::new(storage)),
+            state: BlockingTaskDb(TaskDb {
+                replica: Some(Replica::new(Storage::in_memory())),
                 config: Taskrc::default(),
-            },
+            }),
         }
     }
 
@@ -101,14 +100,13 @@ impl TestContext {
     fn maintain(&mut self) {
         let limit = self.state.recurrence_limit();
         let replica = self.state.replica.as_mut().expect("replica exists");
-        TaskDb::apply_maintenance(replica, limit).expect("maintenance must not error");
+        block_on(TaskDb::apply_maintenance(replica, limit)).expect("maintenance must not error");
     }
 
     /// All tasks as snapshots.
     fn all_tasks(&mut self) -> Vec<TaskSnapshot> {
         let replica = self.state.replica.as_mut().expect("replica exists");
-        replica
-            .all_tasks()
+        block_on(replica.all_tasks())
             .expect("all_tasks must not error")
             .into_iter()
             .map(|(_, t)| task_snapshot_from_task(t, &self.state.config))

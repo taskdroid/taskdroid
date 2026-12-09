@@ -10,6 +10,7 @@ use crate::error::{Result, TaskError};
 use crate::models::{CreateTaskParams, TaskSnapshot, TaskStatus, UpdateTaskParams};
 use crate::query::{Query, QueryResult, SortField, TaskFilter};
 use crate::query_language::matches_query_with_config;
+use crate::replica::{Replica, Storage};
 use crate::tw_json;
 use crate::utils::{
     calculate_urgency, calculate_urgency_with_inheritance, is_virtual_tag_name,
@@ -21,8 +22,7 @@ use std::error::Error as StdError;
 use std::path::PathBuf;
 use std::str::FromStr;
 use taskchampion::{
-    Annotation, Operation, Operations, Replica, ServerConfig, Status as TcStatus, StorageConfig,
-    Tag, Uuid,
+    Annotation, Operation, Operations, ServerConfig, Status as TcStatus, Tag, Uuid,
     chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday},
 };
 use tracing::{debug, info, warn};
@@ -55,14 +55,14 @@ impl TaskDb {
         self.config.get_int("recurrence.limit", 1).clamp(0, 128) as usize
     }
 
-    pub fn set_recurrence_limit(&mut self, limit: usize) -> Result<()> {
+    pub async fn set_recurrence_limit(&mut self, limit: usize) -> Result<()> {
         let limit = limit.min(128);
         self.config.set("recurrence.limit", &limit.to_string());
         if self.config.has_file() {
             self.config.save()?;
         }
         if let Some(replica) = self.replica.as_mut() {
-            Self::apply_maintenance(replica, limit)?;
+            Self::apply_maintenance(replica, limit).await?;
         }
         Ok(())
     }
@@ -73,7 +73,7 @@ impl TaskDb {
             .ok_or_else(|| TaskError::conflict("Profile not loaded"))
     }
 
-    pub fn load_profile(&mut self, directory_path: String) -> Result<()> {
+    pub async fn load_profile(&mut self, directory_path: String) -> Result<()> {
         let dir = PathBuf::from(&directory_path);
 
         std::fs::create_dir_all(&dir)
@@ -81,12 +81,12 @@ impl TaskDb {
 
         // Open taskchampion storage
         let taskdb_dir = dir.join("taskdb");
-        let storage = StorageConfig::OnDisk {
+        let storage = Storage::sqlite(
             taskdb_dir,
-            create_if_missing: true,
-            access_mode: taskchampion::storage::AccessMode::ReadWrite,
-        }
-        .into_storage()
+            taskchampion::storage::AccessMode::ReadWrite,
+            true,
+        )
+        .await
         .map_err(|e| TaskError::storage(format!("Storage error: {e}")))?;
 
         self.replica = Some(Replica::new(storage));
@@ -109,13 +109,14 @@ impl TaskDb {
         Ok(())
     }
 
-    pub fn query_tasks(&mut self, query: Query) -> Result<QueryResult> {
+    pub async fn query_tasks(&mut self, query: Query) -> Result<QueryResult> {
         let started_at = std::time::Instant::now();
         let recurrence_limit = self.recurrence_limit();
         let replica = self.replica_mut()?;
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
         let all_tasks: Vec<_> = replica
             .all_tasks()
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?
             .into_iter()
             .collect();
@@ -160,16 +161,17 @@ impl TaskDb {
         })
     }
 
-    pub fn get_task(&mut self, uuid_str: String) -> Result<TaskSnapshot> {
+    pub async fn get_task(&mut self, uuid_str: String) -> Result<TaskSnapshot> {
         let uuid = parse_uuid(&uuid_str)?;
         let inherit = self.config.get_bool("urgency.inherit", false);
         let recurrence_limit = self.recurrence_limit();
         let replica = self.replica_mut()?;
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
 
         if !inherit {
             let task = replica
                 .get_task(uuid)
+                .await
                 .map_err(|e| TaskError::storage(format!("Failed to fetch task: {e}")))?
                 .ok_or_else(|| TaskError::not_found(format!("Task `{uuid_str}` not found")))?;
             let urgency = calculate_urgency(&task, Utc::now(), &self.config);
@@ -178,6 +180,7 @@ impl TaskDb {
 
         let all_tasks: Vec<_> = replica
             .all_tasks()
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?
             .into_iter()
             .collect();
@@ -191,28 +194,31 @@ impl TaskDb {
         Ok(task_snapshot_from_task_with_urgency(task, urgency))
     }
 
-    pub fn count_undo_points(&mut self) -> Result<usize> {
+    pub async fn count_undo_points(&mut self) -> Result<usize> {
         let replica = self.replica_mut()?;
         replica
             .num_undo_points()
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to count undo points: {e}")))
     }
 
-    pub fn undo(&mut self) -> Result<bool> {
+    pub async fn undo(&mut self) -> Result<bool> {
         let replica = self.replica_mut()?;
         let undo_ops = replica
             .get_undo_operations()
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to get undo operations: {e}")))?;
         if undo_ops.is_empty() {
             return Ok(false);
         }
         replica
             .commit_reversed_operations(undo_ops)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to apply undo operations: {e}")))?;
         Ok(true)
     }
 
-    pub fn add_task(&mut self, params: CreateTaskParams) -> Result<String> {
+    pub async fn add_task(&mut self, params: CreateTaskParams) -> Result<String> {
         let recurrence_limit = self.recurrence_limit();
         let replica = self.replica_mut()?;
         let mut ops = Operations::new();
@@ -246,6 +252,7 @@ impl TaskDb {
         let uuid = Uuid::new_v4();
         let mut task = replica
             .create_task(uuid, &mut ops)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to create task: {e}")))?;
 
         task.set_description(params.description, &mut ops)
@@ -297,17 +304,19 @@ impl TaskDb {
 
         replica
             .commit_operations(ops)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to save task: {e}")))?;
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
         Ok(uuid.to_string())
     }
 
-    pub fn update_task(&mut self, uuid_str: String, params: UpdateTaskParams) -> Result<()> {
+    pub async fn update_task(&mut self, uuid_str: String, params: UpdateTaskParams) -> Result<()> {
         let uuid = parse_uuid(&uuid_str)?;
         let recurrence_limit = self.recurrence_limit();
         let replica = self.replica_mut()?;
         let original_task = replica
             .get_task(uuid)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to fetch task: {e}")))?
             .ok_or_else(|| TaskError::not_found(format!("Task `{uuid_str}` not found")))?;
         let original_status = original_task.get_status();
@@ -498,14 +507,15 @@ impl TaskDb {
             .map_err(|e| TaskError::storage(format!("Failed to set modified time: {e}")))?;
         replica
             .commit_operations(ops)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to update task: {e}")))?;
 
         let updated_status = task.get_status();
 
         if original_status == TcStatus::Recurring && updated_status != TcStatus::Recurring {
-            cleanup_recurring_children(replica, uuid, true)?;
+            cleanup_recurring_children(replica, uuid, true).await?;
         } else if original_status == TcStatus::Recurring || updated_status == TcStatus::Recurring {
-            let changed = propagate_template_fields_to_children(replica, uuid)?;
+            let changed = propagate_template_fields_to_children(replica, uuid).await?;
             if changed {
                 debug!(
                     command = "update_task",
@@ -515,23 +525,25 @@ impl TaskDb {
             }
         }
 
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
         Ok(())
     }
 
-    pub fn delete_tasks(&mut self, uuid_strs: Vec<String>) -> Result<()> {
+    pub async fn delete_tasks(&mut self, uuid_strs: Vec<String>) -> Result<()> {
         self.set_status_for_tasks(uuid_strs, Some(TcStatus::Deleted), false)
+            .await
     }
 
-    pub fn delete_task_single(&mut self, uuid_str: String) -> Result<()> {
+    pub async fn delete_task_single(&mut self, uuid_str: String) -> Result<()> {
         self.set_status_for_tasks(vec![uuid_str], Some(TcStatus::Deleted), false)
+            .await
     }
 
-    pub fn delete_task_series(&mut self, uuid_str: String) -> Result<()> {
+    pub async fn delete_task_series(&mut self, uuid_str: String) -> Result<()> {
         let template_uuid = parse_uuid(&uuid_str)?;
         let replica = self.replica_mut()?;
 
-        let template = match replica.get_task(template_uuid) {
+        let template = match replica.get_task(template_uuid).await {
             Ok(Some(t)) => t,
             Ok(None) => {
                 return Err(TaskError::not_found(format!(
@@ -559,6 +571,7 @@ impl TaskDb {
 
         let all_tasks = replica
             .all_tasks()
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {}", e)))?;
 
         let mut uuids_to_delete = vec![series_uuid.clone()];
@@ -578,18 +591,19 @@ impl TaskDb {
         uuids_to_delete.extend(child_uuids);
 
         if !uuids_to_delete.is_empty() {
-            self.set_status_for_tasks(uuids_to_delete, Some(TcStatus::Deleted), false)?;
+            self.set_status_for_tasks(uuids_to_delete, Some(TcStatus::Deleted), false)
+                .await?;
         }
 
         Ok(())
     }
 
-    pub fn complete_tasks(&mut self, uuid_strs: Vec<String>) -> Result<()> {
-        self.set_status_for_tasks(uuid_strs, None, true)
+    pub async fn complete_tasks(&mut self, uuid_strs: Vec<String>) -> Result<()> {
+        self.set_status_for_tasks(uuid_strs, None, true).await
     }
 
-    pub fn done_task_single(&mut self, uuid_str: String) -> Result<()> {
-        self.set_status_for_tasks(vec![uuid_str], None, true)
+    pub async fn done_task_single(&mut self, uuid_str: String) -> Result<()> {
+        self.set_status_for_tasks(vec![uuid_str], None, true).await
     }
 
     pub fn done_task_series(&mut self, uuid_str: String) -> Result<()> {
@@ -599,15 +613,22 @@ impl TaskDb {
         ))
     }
 
-    pub fn start_tasks(&mut self, uuid_strs: Vec<String>) -> Result<()> {
-        self.set_active_for_tasks(uuid_strs, true)
+    pub async fn start_tasks(&mut self, uuid_strs: Vec<String>) -> Result<()> {
+        self.set_active_for_tasks(uuid_strs, true).await
     }
 
-    pub fn stop_tasks(&mut self, uuid_strs: Vec<String>) -> Result<()> {
-        self.set_active_for_tasks(uuid_strs, false)
+    pub async fn stop_tasks(&mut self, uuid_strs: Vec<String>) -> Result<()> {
+        self.set_active_for_tasks(uuid_strs, false).await
     }
 
-    pub fn sync(
+    /// Syncs the replica with a TaskChampion sync server, then runs
+    /// maintenance.
+    ///
+    /// Must run inside a Tokio runtime (TaskChampion's HTTP client needs one).
+    /// Unlike the other methods, the returned future is not `Send`, because
+    /// TaskChampion's `Server` trait is not; on a multi-threaded runtime, drive
+    /// it on one thread, e.g. with `Handle::block_on` inside `spawn_blocking`.
+    pub async fn sync(
         &mut self,
         url: String,
         client_id: String,
@@ -622,15 +643,18 @@ impl TaskDb {
         };
         let mut server = config
             .into_server()
+            .await
             .map_err(|e| TaskError::sync(format!("Failed to create server config: {e}")))?;
         let replica = self.replica_mut()?;
         replica
             .sync(&mut server, false)
+            .await
             .map_err(|e| TaskError::sync(format!("Sync failed: {}", error_chain(&e))))?;
         replica
             .rebuild_working_set(true)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to rebuild working set: {e}")))?;
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
         info!(
             command = "sync",
             elapsed_ms = started_at.elapsed().as_millis(),
@@ -639,12 +663,13 @@ impl TaskDb {
         Ok(())
     }
 
-    pub fn export_tasks(&mut self, include_deleted: bool) -> Result<String> {
+    pub async fn export_tasks(&mut self, include_deleted: bool) -> Result<String> {
         let recurrence_limit = self.recurrence_limit();
         let replica = self.replica_mut()?;
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
         let all_tasks: Vec<_> = replica
             .all_tasks()
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?
             .into_iter()
             .collect();
@@ -662,7 +687,7 @@ impl TaskDb {
         tw_json::tasks_to_json(tasks, &self.config)
     }
 
-    pub fn import_tasks(&mut self, json_data: String) -> Result<usize> {
+    pub async fn import_tasks(&mut self, json_data: String) -> Result<usize> {
         // Taskwarrior JSON is flat; Taskdroid's own backups wrap task data in
         // a "core" object. `parse_import` reports which one it saw.
         let cores = match tw_json::parse_import(&json_data)? {
@@ -684,15 +709,15 @@ impl TaskDb {
                 Ok(parsed) => parsed,
                 Err(_) => Uuid::new_v4(),
             };
-            let mut task = match replica
-                .get_task(uuid)
-                .map_err(|e| TaskError::storage(format!("Failed to fetch task for import: {e}")))?
-            {
-                Some(task) => task,
-                None => replica.create_task(uuid, &mut ops).map_err(|e| {
-                    TaskError::storage(format!("Failed to create imported task: {e}"))
-                })?,
-            };
+            let mut task =
+                match replica.get_task(uuid).await.map_err(|e| {
+                    TaskError::storage(format!("Failed to fetch task for import: {e}"))
+                })? {
+                    Some(task) => task,
+                    None => replica.create_task(uuid, &mut ops).await.map_err(|e| {
+                        TaskError::storage(format!("Failed to create imported task: {e}"))
+                    })?,
+                };
 
             let project = core.project.filter(|value| !value.is_empty());
             let priority = core.priority.filter(|value| !value.is_empty());
@@ -878,20 +903,22 @@ impl TaskDb {
 
         replica
             .commit_operations(ops)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to import tasks: {e}")))?;
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
         Ok(count)
     }
 
-    pub fn apply_maintenance(replica: &mut Replica, recurrence_limit: usize) -> Result<()> {
-        Self::expire_until_tasks(replica)?;
-        Self::ensure_recurrence_instances(replica, recurrence_limit)
+    pub async fn apply_maintenance(replica: &mut Replica, recurrence_limit: usize) -> Result<()> {
+        Self::expire_until_tasks(replica).await?;
+        Self::ensure_recurrence_instances(replica, recurrence_limit).await
     }
 
-    pub fn expire_until_tasks(replica: &mut Replica) -> Result<()> {
+    pub async fn expire_until_tasks(replica: &mut Replica) -> Result<()> {
         let now = Utc::now();
         let all_tasks = replica
             .all_tasks()
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?;
 
         let mut ops = Operations::new();
@@ -920,17 +947,19 @@ impl TaskDb {
         if changed {
             replica
                 .commit_operations(ops)
+                .await
                 .map_err(|e| TaskError::storage(format!("Failed to expire tasks: {e}")))?;
         }
         Ok(())
     }
 
-    pub fn ensure_recurrence_instances(
+    pub async fn ensure_recurrence_instances(
         replica: &mut Replica,
         recurrence_limit: usize,
     ) -> Result<()> {
         let all_tasks = replica
             .all_tasks()
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?;
 
         let templates: Vec<_> = all_tasks
@@ -1004,11 +1033,13 @@ impl TaskDb {
                         break;
                     } else {
                         let child_uuid = Uuid::new_v4();
-                        let mut child = replica.create_task(child_uuid, &mut ops).map_err(|e| {
-                            TaskError::storage(format!(
-                                "Failed to create recurring instance for `{template_uuid}`: {e}"
-                            ))
-                        })?;
+                        let mut child = replica.create_task(child_uuid, &mut ops).await.map_err(
+                            |e| {
+                                TaskError::storage(format!(
+                                    "Failed to create recurring instance for `{template_uuid}`: {e}"
+                                ))
+                            },
+                        )?;
 
                         child
                             .set_description(template.get_description().to_string(), &mut ops)
@@ -1160,13 +1191,14 @@ impl TaskDb {
         if changed {
             replica
                 .commit_operations(ops)
+                .await
                 .map_err(|e| TaskError::storage(format!("Failed to maintain recurrence: {e}")))?;
         }
 
         Ok(())
     }
 
-    pub fn set_status_for_tasks(
+    pub async fn set_status_for_tasks(
         &mut self,
         uuid_strs: Vec<String>,
         status: Option<TcStatus>,
@@ -1181,6 +1213,7 @@ impl TaskDb {
                 Ok(uuid) => {
                     if let Some(mut task) = replica
                         .get_task(uuid)
+                        .await
                         .map_err(|e| TaskError::storage(format!("Failed to fetch task: {e}")))?
                     {
                         if complete {
@@ -1213,12 +1246,17 @@ impl TaskDb {
         }
         replica
             .commit_operations(ops)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to commit task updates: {e}")))?;
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
         Ok(())
     }
 
-    pub fn set_active_for_tasks(&mut self, uuid_strs: Vec<String>, active: bool) -> Result<()> {
+    pub async fn set_active_for_tasks(
+        &mut self,
+        uuid_strs: Vec<String>,
+        active: bool,
+    ) -> Result<()> {
         let recurrence_limit = self.recurrence_limit();
         let replica = self.replica_mut()?;
         let mut ops = Operations::new();
@@ -1228,6 +1266,7 @@ impl TaskDb {
                 Ok(uuid) => {
                     if let Some(mut task) = replica
                         .get_task(uuid)
+                        .await
                         .map_err(|e| TaskError::storage(format!("Failed to fetch task: {e}")))?
                     {
                         if active && !task.is_active() {
@@ -1255,8 +1294,9 @@ impl TaskDb {
         }
         replica
             .commit_operations(ops)
+            .await
             .map_err(|e| TaskError::storage(format!("Failed to commit task updates: {e}")))?;
-        Self::apply_maintenance(replica, recurrence_limit)?;
+        Self::apply_maintenance(replica, recurrence_limit).await?;
         Ok(())
     }
 
@@ -1303,12 +1343,13 @@ fn explicit_tag_names(task: &taskchampion::Task) -> HashSet<String> {
         .collect()
 }
 
-fn propagate_template_fields_to_children(
+async fn propagate_template_fields_to_children(
     replica: &mut Replica,
     template_uuid: Uuid,
 ) -> Result<bool> {
     let template = replica
         .get_task(template_uuid)
+        .await
         .map_err(|e| TaskError::storage(format!("Failed to fetch recurring template: {e}")))?
         .ok_or_else(|| {
             TaskError::not_found(format!(
@@ -1335,6 +1376,7 @@ fn propagate_template_fields_to_children(
 
     let all_tasks = replica
         .all_tasks()
+        .await
         .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?;
 
     let mut ops = Operations::new();
@@ -1435,7 +1477,7 @@ fn propagate_template_fields_to_children(
     }
 
     if changed {
-        replica.commit_operations(ops).map_err(|e| {
+        replica.commit_operations(ops).await.map_err(|e| {
             TaskError::storage(format!("Failed to propagate recurring updates: {e}"))
         })?;
     }
@@ -1443,7 +1485,7 @@ fn propagate_template_fields_to_children(
     Ok(changed)
 }
 
-fn cleanup_recurring_children(
+async fn cleanup_recurring_children(
     replica: &mut Replica,
     template_uuid: Uuid,
     pending_only: bool,
@@ -1451,6 +1493,7 @@ fn cleanup_recurring_children(
     let template_uuid_str = template_uuid.to_string();
     let all_tasks = replica
         .all_tasks()
+        .await
         .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?;
 
     let mut ops = Operations::new();
@@ -1484,7 +1527,7 @@ fn cleanup_recurring_children(
     }
 
     if changed {
-        replica.commit_operations(ops).map_err(|e| {
+        replica.commit_operations(ops).await.map_err(|e| {
             TaskError::storage(format!("Failed to cleanup recurring children: {e}"))
         })?;
     }
@@ -1784,17 +1827,15 @@ fn recurrence_mask_char(task: &taskchampion::Task) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use taskchampion::StorageConfig;
 
-    #[test]
-    fn recurring_child_inherits_wait() {
-        let storage = StorageConfig::InMemory.into_storage().unwrap();
-        let mut replica = Replica::new(storage);
+    #[tokio::test]
+    async fn recurring_child_inherits_wait() {
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
 
         let template_uuid = Uuid::new_v4();
 
-        let mut template = replica.create_task(template_uuid, &mut ops).unwrap();
+        let mut template = replica.create_task(template_uuid, &mut ops).await.unwrap();
         template.set_status(TcStatus::Recurring, &mut ops).unwrap();
         template
             .set_value("recur", Some("daily".to_string()), &mut ops)
@@ -1809,13 +1850,16 @@ mod tests {
         let wait = parse_iso8601("2026-04-05T00:00:00Z").unwrap();
         template.set_wait(Some(wait), &mut ops).unwrap();
 
-        replica.commit_operations(ops).unwrap();
+        replica.commit_operations(ops).await.unwrap();
 
-        TaskDb::ensure_recurrence_instances(&mut replica, 1).unwrap();
+        TaskDb::ensure_recurrence_instances(&mut replica, 1)
+            .await
+            .unwrap();
 
         let template_uuid_text = template_uuid.to_string();
         let children: Vec<_> = replica
             .all_tasks()
+            .await
             .unwrap()
             .into_iter()
             .filter(|(_, t)| t.get_value("parent") == Some(template_uuid_text.as_str()))
@@ -1827,15 +1871,14 @@ mod tests {
         assert_eq!(child.get_wait(), Some(wait));
     }
 
-    #[test]
-    fn recurring_child_inherits_scheduled() {
-        let storage = StorageConfig::InMemory.into_storage().unwrap();
-        let mut replica = Replica::new(storage);
+    #[tokio::test]
+    async fn recurring_child_inherits_scheduled() {
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
 
         let template_uuid = Uuid::new_v4();
 
-        let mut template = replica.create_task(template_uuid, &mut ops).unwrap();
+        let mut template = replica.create_task(template_uuid, &mut ops).await.unwrap();
         template.set_status(TcStatus::Recurring, &mut ops).unwrap();
         template
             .set_value("recur", Some("daily".to_string()), &mut ops)
@@ -1854,13 +1897,16 @@ mod tests {
             )
             .unwrap();
 
-        replica.commit_operations(ops).unwrap();
+        replica.commit_operations(ops).await.unwrap();
 
-        TaskDb::ensure_recurrence_instances(&mut replica, 1).unwrap();
+        TaskDb::ensure_recurrence_instances(&mut replica, 1)
+            .await
+            .unwrap();
 
         let template_uuid_text = template_uuid.to_string();
         let children: Vec<_> = replica
             .all_tasks()
+            .await
             .unwrap()
             .into_iter()
             .filter(|(_, t)| t.get_value("parent") == Some(template_uuid_text.as_str()))
@@ -1872,15 +1918,14 @@ mod tests {
         assert_eq!(child.get_value("scheduled"), Some("2026-04-10T00:00:00Z"));
     }
 
-    #[test]
-    fn recurring_demotion_cleans_pending_children_only() {
-        let storage = StorageConfig::InMemory.into_storage().unwrap();
-        let mut replica = Replica::new(storage);
+    #[tokio::test]
+    async fn recurring_demotion_cleans_pending_children_only() {
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
 
         let template_uuid = Uuid::new_v4();
 
-        let mut template = replica.create_task(template_uuid, &mut ops).unwrap();
+        let mut template = replica.create_task(template_uuid, &mut ops).await.unwrap();
         template.set_status(TcStatus::Recurring, &mut ops).unwrap();
         template
             .set_value("recur", Some("daily".to_string()), &mut ops)
@@ -1892,17 +1937,19 @@ mod tests {
             )
             .unwrap();
 
-        let mut child = replica.create_task(Uuid::new_v4(), &mut ops).unwrap();
+        let mut child = replica.create_task(Uuid::new_v4(), &mut ops).await.unwrap();
         child.set_status(TcStatus::Pending, &mut ops).unwrap();
         child
             .set_value("parent", Some(template_uuid.to_string()), &mut ops)
             .unwrap();
 
-        replica.commit_operations(ops).unwrap();
+        replica.commit_operations(ops).await.unwrap();
 
-        cleanup_recurring_children(&mut replica, template_uuid, true).unwrap();
+        cleanup_recurring_children(&mut replica, template_uuid, true)
+            .await
+            .unwrap();
 
-        let child = replica.get_task(child.get_uuid()).unwrap().unwrap();
+        let child = replica.get_task(child.get_uuid()).await.unwrap().unwrap();
 
         assert!(child.get_value("parent").is_none());
     }
@@ -1951,18 +1998,16 @@ mod tests {
         assert_eq!(next.to_rfc3339(), "2026-02-28T00:00:00+00:00");
     }
 
-    #[test]
-    fn recurrence_limit_zero_stops_instance_generation() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
+    #[tokio::test]
+    async fn recurrence_limit_zero_stops_instance_generation() {
         let mut state = TaskDb {
-            replica: Some(Replica::new(storage)),
+            replica: Some(Replica::new(Storage::in_memory())),
             config: Taskrc::default(),
         };
 
         state
             .set_recurrence_limit(0)
+            .await
             .expect("set recurrence limit to zero");
 
         let uuid = state
@@ -1979,11 +2024,13 @@ mod tests {
                 until: None,
                 udas: vec![],
             })
+            .await
             .expect("add recurring task");
 
         let mut replica = state.replica.take().expect("replica available");
         let children = replica
             .all_tasks()
+            .await
             .expect("load tasks")
             .into_iter()
             .filter(|(_, task)| task.get_value("parent") == Some(uuid.as_str()))
@@ -2021,17 +2068,15 @@ mod tests {
         assert_eq!(state.recurrence_limit(), 5);
     }
 
-    #[test]
-    fn recurrence_limit_applies_to_synced_templates_without_uda() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
-        let mut replica = Replica::new(storage);
+    #[tokio::test]
+    async fn recurrence_limit_applies_to_synced_templates_without_uda() {
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
 
         let template_uuid = Uuid::new_v4();
         let mut template = replica
             .create_task(template_uuid, &mut ops)
+            .await
             .expect("create template");
         template
             .set_description("Synced template".to_string(), &mut ops)
@@ -2048,18 +2093,22 @@ mod tests {
         template
             .set_value("recur", Some("daily".to_string()), &mut ops)
             .expect("set recur");
-        replica.commit_operations(ops).expect("commit setup");
+        replica.commit_operations(ops).await.expect("commit setup");
 
         let mut state = TaskDb {
             replica: Some(replica),
             config: Taskrc::default(),
         };
-        state.set_recurrence_limit(2).expect("set recurrence limit");
+        state
+            .set_recurrence_limit(2)
+            .await
+            .expect("set recurrence limit");
 
         let mut replica = state.replica.take().expect("replica available");
         let template_uuid_text = template_uuid.to_string();
         let children = replica
             .all_tasks()
+            .await
             .expect("load tasks")
             .into_iter()
             .filter(|(_, task)| task.get_value("parent") == Some(template_uuid_text.as_str()))
@@ -2067,12 +2116,9 @@ mod tests {
         assert_eq!(children, 2);
     }
 
-    #[test]
-    fn template_update_propagates_description_to_pending_children() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
-        let mut replica = Replica::new(storage);
+    #[tokio::test]
+    async fn template_update_propagates_description_to_pending_children() {
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
 
         let template_uuid = Uuid::new_v4();
@@ -2080,6 +2126,7 @@ mod tests {
 
         let mut template = replica
             .create_task(template_uuid, &mut ops)
+            .await
             .expect("create template");
         template
             .set_description("Parent A".to_string(), &mut ops)
@@ -2099,6 +2146,7 @@ mod tests {
 
         let mut child = replica
             .create_task(child_uuid, &mut ops)
+            .await
             .expect("create child");
         child
             .set_description("Parent A".to_string(), &mut ops)
@@ -2113,11 +2161,12 @@ mod tests {
             .set_value("imask", Some("0".to_string()), &mut ops)
             .expect("set imask");
 
-        replica.commit_operations(ops).expect("commit setup");
+        replica.commit_operations(ops).await.expect("commit setup");
 
         let mut ops = Operations::new();
         let mut template = replica
             .get_task(template_uuid)
+            .await
             .expect("load template")
             .expect("template exists");
         template
@@ -2125,30 +2174,31 @@ mod tests {
             .expect("update template description");
         replica
             .commit_operations(ops)
+            .await
             .expect("commit template update");
 
         let changed = propagate_template_fields_to_children(&mut replica, template_uuid)
+            .await
             .expect("propagation succeeds");
         assert!(changed);
 
         let child = replica
             .get_task(child_uuid)
+            .await
             .expect("load child")
             .expect("child exists");
         assert_eq!(child.get_description(), "Parent B");
     }
 
-    #[test]
-    fn demoted_recurring_template_clears_recur_and_mask() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
-        let mut replica = Replica::new(storage);
+    #[tokio::test]
+    async fn demoted_recurring_template_clears_recur_and_mask() {
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
 
         let template_uuid = Uuid::new_v4();
         let mut template = replica
             .create_task(template_uuid, &mut ops)
+            .await
             .expect("create template");
         template
             .set_description("Template".to_string(), &mut ops)
@@ -2163,39 +2213,42 @@ mod tests {
             .set_value("mask", Some("-".to_string()), &mut ops)
             .expect("set mask");
 
-        replica.commit_operations(ops).expect("commit setup");
+        replica.commit_operations(ops).await.expect("commit setup");
 
         let mut state = TaskDb {
             replica: Some(replica),
             config: Taskrc::default(),
         };
-        let result = state.update_task(
-            template_uuid.to_string(),
-            UpdateTaskParams {
-                description: None,
-                status: Some(TaskStatus::Pending),
-                project: None,
-                priority: None,
-                due: None,
-                wait: None,
-                scheduled: None,
-                recurrence: None,
-                until: None,
-                add_tags: vec![],
-                remove_tags: vec![],
-                add_annotation: None,
-                remove_annotations: vec![],
-                add_depends: vec![],
-                remove_depends: vec![],
-                start: None,
-                set_udas: vec![],
-            },
-        );
+        let result = state
+            .update_task(
+                template_uuid.to_string(),
+                UpdateTaskParams {
+                    description: None,
+                    status: Some(TaskStatus::Pending),
+                    project: None,
+                    priority: None,
+                    due: None,
+                    wait: None,
+                    scheduled: None,
+                    recurrence: None,
+                    until: None,
+                    add_tags: vec![],
+                    remove_tags: vec![],
+                    add_annotation: None,
+                    remove_annotations: vec![],
+                    add_depends: vec![],
+                    remove_depends: vec![],
+                    start: None,
+                    set_udas: vec![],
+                },
+            )
+            .await;
 
         assert!(result.is_err());
         let mut replica = state.replica.take().expect("replica available");
         let updated = replica
             .get_task(template_uuid)
+            .await
             .expect("load template")
             .expect("template exists");
         assert_eq!(updated.get_status(), TcStatus::Recurring);
@@ -2203,17 +2256,17 @@ mod tests {
         assert_eq!(updated.get_value("mask"), Some("-"));
     }
 
-    #[test]
-    fn generated_recurring_children_shift_wait_relative_to_due() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
+    #[tokio::test]
+    async fn generated_recurring_children_shift_wait_relative_to_due() {
         let mut state = TaskDb {
-            replica: Some(Replica::new(storage)),
+            replica: Some(Replica::new(Storage::in_memory())),
             config: Taskrc::default(),
         };
 
-        state.set_recurrence_limit(2).expect("set recurrence limit");
+        state
+            .set_recurrence_limit(2)
+            .await
+            .expect("set recurrence limit");
 
         let uuid = state
             .add_task(CreateTaskParams {
@@ -2229,11 +2282,13 @@ mod tests {
                 until: None,
                 udas: vec![],
             })
+            .await
             .expect("add recurring task");
 
         let mut replica = state.replica.take().expect("replica available");
         let children = replica
             .all_tasks()
+            .await
             .expect("load tasks")
             .into_iter()
             .filter_map(|(_, task)| {
@@ -2259,13 +2314,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn clearing_child_recurrence_is_rejected() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
+    #[tokio::test]
+    async fn clearing_child_recurrence_is_rejected() {
         let mut state = TaskDb {
-            replica: Some(Replica::new(storage)),
+            replica: Some(Replica::new(Storage::in_memory())),
             config: Taskrc::default(),
         };
 
@@ -2283,12 +2335,14 @@ mod tests {
                 until: None,
                 udas: vec![],
             })
+            .await
             .expect("add recurring task");
 
         let child_uuid = {
             let mut replica = state.replica.take().expect("replica available");
             let child_uuid = replica
                 .all_tasks()
+                .await
                 .expect("load tasks")
                 .into_iter()
                 .find_map(|(_, task)| {
@@ -2326,6 +2380,7 @@ mod tests {
                     set_udas: vec![],
                 },
             )
+            .await
             .expect_err("reject clearing recurrence on recurring child");
         assert!(
             err.to_string()
@@ -2334,13 +2389,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn completing_recurring_template_is_rejected() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
+    #[tokio::test]
+    async fn completing_recurring_template_is_rejected() {
         let mut state = TaskDb {
-            replica: Some(Replica::new(storage)),
+            replica: Some(Replica::new(Storage::in_memory())),
             config: Taskrc::default(),
         };
 
@@ -2358,10 +2410,12 @@ mod tests {
                 until: None,
                 udas: vec![],
             })
+            .await
             .expect("add recurring task");
 
         let err = state
             .done_task_single(template_uuid.clone())
+            .await
             .expect_err("reject completing recurring template");
         assert!(
             err.to_string().contains("cannot be completed"),
@@ -2369,13 +2423,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn completing_series_is_rejected() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
+    #[tokio::test]
+    async fn completing_series_is_rejected() {
         let mut state = TaskDb {
-            replica: Some(Replica::new(storage)),
+            replica: Some(Replica::new(Storage::in_memory())),
             config: Taskrc::default(),
         };
 
@@ -2393,6 +2444,7 @@ mod tests {
                 until: None,
                 udas: vec![],
             })
+            .await
             .expect("add recurring task");
 
         let err = state
@@ -2405,40 +2457,36 @@ mod tests {
         );
     }
 
-    #[test]
-    fn create_task_rejects_invalid_due_date() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
-        let replica = Replica::new(storage);
+    #[tokio::test]
+    async fn create_task_rejects_invalid_due_date() {
+        let replica = Replica::new(Storage::in_memory());
         let mut state = TaskDb {
             replica: Some(replica),
             config: Taskrc::default(),
         };
 
-        let result = state.add_task(CreateTaskParams {
-            description: "Bad due".to_string(),
-            status: TaskStatus::Pending,
-            project: None,
-            priority: None,
-            tags: vec![],
-            due: Some("not-a-date".to_string()),
-            wait: None,
-            scheduled: None,
-            recurrence: None,
-            until: None,
-            udas: vec![],
-        });
+        let result = state
+            .add_task(CreateTaskParams {
+                description: "Bad due".to_string(),
+                status: TaskStatus::Pending,
+                project: None,
+                priority: None,
+                tags: vec![],
+                due: Some("not-a-date".to_string()),
+                wait: None,
+                scheduled: None,
+                recurrence: None,
+                until: None,
+                udas: vec![],
+            })
+            .await;
 
         assert!(result.is_err());
     }
 
-    #[test]
-    fn import_rejects_invalid_critical_dates() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
-        let replica = Replica::new(storage);
+    #[tokio::test]
+    async fn import_rejects_invalid_critical_dates() {
+        let replica = Replica::new(Storage::in_memory());
         let mut state = TaskDb {
             replica: Some(replica),
             config: Taskrc::default(),
@@ -2480,16 +2528,13 @@ mod tests {
         }])
         .expect("serialize payload");
 
-        let result = state.import_tasks(payload);
+        let result = state.import_tasks(payload).await;
         assert!(result.is_err());
     }
 
-    #[test]
-    fn cleanup_detaches_pending_children_only() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
-        let mut replica = Replica::new(storage);
+    #[tokio::test]
+    async fn cleanup_detaches_pending_children_only() {
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
 
         let template_uuid = Uuid::new_v4();
@@ -2498,6 +2543,7 @@ mod tests {
 
         let mut template = replica
             .create_task(template_uuid, &mut ops)
+            .await
             .expect("create template");
         template
             .set_status(TcStatus::Recurring, &mut ops)
@@ -2508,6 +2554,7 @@ mod tests {
 
         let mut pending = replica
             .create_task(pending_child_uuid, &mut ops)
+            .await
             .expect("create pending child");
         pending
             .set_status(TcStatus::Pending, &mut ops)
@@ -2524,6 +2571,7 @@ mod tests {
 
         let mut completed = replica
             .create_task(completed_child_uuid, &mut ops)
+            .await
             .expect("create completed child");
         completed
             .set_status(TcStatus::Completed, &mut ops)
@@ -2538,14 +2586,16 @@ mod tests {
             .set_value("recur", Some("weekly".to_string()), &mut ops)
             .expect("set completed recur");
 
-        replica.commit_operations(ops).expect("commit setup");
+        replica.commit_operations(ops).await.expect("commit setup");
 
         let changed = cleanup_recurring_children(&mut replica, template_uuid, true)
+            .await
             .expect("cleanup should succeed");
         assert!(changed);
 
         let pending = replica
             .get_task(pending_child_uuid)
+            .await
             .expect("load pending")
             .expect("pending exists");
         assert_eq!(pending.get_value("parent"), None);
@@ -2554,6 +2604,7 @@ mod tests {
 
         let completed = replica
             .get_task(completed_child_uuid)
+            .await
             .expect("load completed")
             .expect("completed exists");
         let template_uuid_text = template_uuid.to_string();
@@ -2565,13 +2616,10 @@ mod tests {
         assert_eq!(completed.get_value("recur"), Some("weekly"));
     }
 
-    #[test]
-    fn export_returns_all_tasks_full_scan() {
-        let storage = StorageConfig::InMemory
-            .into_storage()
-            .expect("in-memory storage");
+    #[tokio::test]
+    async fn export_returns_all_tasks_full_scan() {
         let mut state = TaskDb {
-            replica: Some(Replica::new(storage)),
+            replica: Some(Replica::new(Storage::in_memory())),
             config: Taskrc::default(),
         };
 
@@ -2590,10 +2638,14 @@ mod tests {
                     until: None,
                     udas: vec![],
                 })
+                .await
                 .expect("add task");
         }
 
-        let exported = state.export_tasks(false).expect("export should succeed");
+        let exported = state
+            .export_tasks(false)
+            .await
+            .expect("export should succeed");
         let tasks: Vec<serde_json::Value> =
             serde_json::from_str(&exported).expect("parse exported payload");
         assert_eq!(tasks.len(), 3);
