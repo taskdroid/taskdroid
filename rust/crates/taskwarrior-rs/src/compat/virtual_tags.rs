@@ -454,7 +454,6 @@ fn user_tags_of(ctx: &mut TestContext, uuid: &str) -> Vec<String> {
 
 // upstream: tag.test.py::TestIssue3957::test_tag_dashes_and_utf8_glyphs
 #[test]
-#[ignore = "FAIL: tags containing `-` are rejected (`invalid tag \"this-test\"`); upstream accepts any non-whitespace after the first character"]
 fn tw_test_tag_dashes_and_utf8_glyphs() {
     let mut ctx = TestContext::new();
     let crab = "\u{1f980}";
