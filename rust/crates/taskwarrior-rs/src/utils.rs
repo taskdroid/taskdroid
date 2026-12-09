@@ -466,8 +466,10 @@ pub fn is_virtual_tag_name(tag: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::replica::{Replica, Storage};
+    use crate::test_support::block_on;
     use taskchampion::{
-        Operations, Replica, Status as TcStatus, StorageConfig, Uuid,
+        Operations, Status as TcStatus, Uuid,
         chrono::{Duration, TimeZone},
     };
 
@@ -517,10 +519,10 @@ mod tests {
     }
 
     fn task_with(fields: &[(&str, &str)], now: DateTime<Utc>) -> taskchampion::Task {
-        let mut replica = Replica::new(StorageConfig::InMemory.into_storage().unwrap());
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
         let uuid = Uuid::new_v4();
-        let mut task = replica.create_task(uuid, &mut ops).unwrap();
+        let mut task = block_on(replica.create_task(uuid, &mut ops)).unwrap();
         task.set_description("test task".into(), &mut ops).unwrap();
         task.set_status(TcStatus::Pending, &mut ops).unwrap();
         task.set_entry(Some(now), &mut ops).unwrap();
@@ -548,8 +550,8 @@ mod tests {
             }
         }
 
-        replica.commit_operations(ops).unwrap();
-        replica.get_task(uuid).unwrap().unwrap()
+        block_on(replica.commit_operations(ops)).unwrap();
+        block_on(replica.get_task(uuid)).unwrap().unwrap()
     }
 
     fn assert_close(actual: f32, expected: f32) {

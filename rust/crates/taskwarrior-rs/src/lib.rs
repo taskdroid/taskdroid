@@ -14,16 +14,18 @@
 //! - **TW3 JSON** — Taskwarrior-compatible export and import.
 //! - **Undo** — undo-point counting and reversal through the replica.
 //!
-//! [`TaskDb`] bundles these into a synchronous handle over a
-//! [`taskchampion::Replica`].
+//! [`TaskDb`] bundles these into an async handle over a
+//! [`taskchampion::Replica`]. It does not bring a runtime: callers drive its
+//! futures on their own. Sync needs a Tokio runtime, because TaskChampion's
+//! HTTP client does.
 //!
 //! # What this crate deliberately does not do
 //!
 //! Storage and sync are TaskChampion's job. This crate does not implement a
 //! storage backend, the sync protocol, server authentication, or encryption;
-//! it only delegates to the replica it is given. It also contains no Flutter,
-//! async runtime, or Android-specific code, so it can be reused outside the
-//! Taskdroid app.
+//! it only delegates to the replica it is given. It also contains no Flutter
+//! or Android-specific code, and no async runtime, so it can be reused outside
+//! the Taskdroid app.
 //!
 //! # Status
 //!
@@ -33,11 +35,12 @@
 //! # Example
 //!
 //! ```
-//! use taskchampion::{Replica, StorageConfig};
-//! use taskwarrior_rs::{CreateTaskParams, Query, TaskDb, TaskFilter, TaskStatus};
+//! use taskwarrior_rs::{CreateTaskParams, Query, Replica, Storage, TaskDb, TaskFilter, TaskStatus};
 //!
+//! # #[tokio::main(flavor = "current_thread")]
+//! # async fn main() {
 //! let mut db = TaskDb::new();
-//! db.replica = Some(Replica::new(StorageConfig::InMemory.into_storage().unwrap()));
+//! db.replica = Some(Replica::new(Storage::in_memory()));
 //! db.add_task(CreateTaskParams {
 //!     description: "Buy milk".to_string(),
 //!     status: TaskStatus::Pending,
@@ -51,6 +54,7 @@
 //!     until: None,
 //!     udas: Vec::new(),
 //! })
+//! .await
 //! .unwrap();
 //!
 //! let filter = TaskFilter {
@@ -59,9 +63,13 @@
 //!     tags: Vec::new(),
 //!     search_term: None,
 //! };
-//! let page = db.query_tasks(Query::from_filter(filter, 0, 100)).unwrap();
+//! let page = db
+//!     .query_tasks(Query::from_filter(filter, 0, 100))
+//!     .await
+//!     .unwrap();
 //! assert_eq!(page.total, 1);
 //! assert_eq!(page.tasks[0].core.description, "Buy milk");
+//! # }
 //! ```
 //!
 //! [taskchampion]: https://crates.io/crates/taskchampion
@@ -72,11 +80,14 @@ pub mod error;
 pub mod models;
 pub mod query;
 pub mod query_language;
+pub mod replica;
 pub mod tw_json;
 pub mod utils;
 
 #[cfg(test)]
 mod compat;
+#[cfg(test)]
+mod test_support;
 
 pub use config::{ConfigIssue, IssueKind, Taskrc};
 pub use db::TaskDb;
@@ -86,3 +97,4 @@ pub use models::{
     UpdateTaskParams,
 };
 pub use query::{Pagination, Query, QueryResult, SortField, SortSpec, TaskFilter};
+pub use replica::{Replica, Storage};
