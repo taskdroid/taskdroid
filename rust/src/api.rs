@@ -25,45 +25,58 @@ pub struct ServerTestResult {
 
 /// Checks that `url` points at a reachable TaskChampion sync server
 ///
-/// this intentionally uses ureq with the same native certificate store as the
-/// sync client, so a server trusted by sync is also trusted here
+/// this uses reqwest with native roots, configured like TaskChampion's sync
+/// client, so it reads the same certificate bundle (set up by `core::tls`)
+/// and a server trusted by sync is also trusted here
 pub async fn test_server(url: String) -> Result<ServerTestResult> {
     crate::core::tls::ensure_init();
 
-    let response = ureq::get(&url).timeout(Duration::from_secs(10)).call();
-
-    match response {
-        Ok(response) => {
-            let status = response.status();
-            let body = match response.into_string() {
-                Ok(body) => body,
-                Err(error) => {
-                    return Ok(ServerTestResult {
-                        success: false,
-                        message: format!("Error: Connection failed: {error}"),
-                    });
-                }
-            };
-            if status == 200 && body.contains("TaskChampion sync server") {
-                Ok(ServerTestResult {
-                    success: true,
-                    message: "Success: TaskChampion server verified".to_string(),
-                })
-            } else {
-                Ok(ServerTestResult {
-                    success: false,
-                    message: format!("Error: Not a valid sync server (HTTP {status})"),
-                })
-            }
+    let client = match reqwest::Client::builder()
+        .use_rustls_tls()
+        .tls_built_in_root_certs(false)
+        .tls_built_in_native_certs(true)
+        .timeout(Duration::from_secs(10))
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            return Ok(ServerTestResult {
+                success: false,
+                message: format!("Error: Connection failed: {}", error_chain(&error)),
+            });
         }
-        Err(ureq::Error::Status(status, _)) => Ok(ServerTestResult {
+    };
+
+    let response = match client.get(&url).send().await {
+        Ok(response) => response,
+        Err(error) => {
+            return Ok(ServerTestResult {
+                success: false,
+                message: format!("Error: Connection failed: {}", error_chain(&error)),
+            });
+        }
+    };
+
+    let status = response.status();
+    let body = match response.text().await {
+        Ok(body) => body,
+        Err(error) => {
+            return Ok(ServerTestResult {
+                success: false,
+                message: format!("Error: Connection failed: {}", error_chain(&error)),
+            });
+        }
+    };
+    if status == reqwest::StatusCode::OK && body.contains("TaskChampion sync server") {
+        Ok(ServerTestResult {
+            success: true,
+            message: "Success: TaskChampion server verified".to_string(),
+        })
+    } else {
+        Ok(ServerTestResult {
             success: false,
-            message: format!("Error: Not a valid sync server (HTTP {status})"),
-        }),
-        Err(error) => Ok(ServerTestResult {
-            success: false,
-            message: format!("Error: Connection failed: {}", error_chain(&error)),
-        }),
+            message: format!("Error: Not a valid sync server (HTTP {})", status.as_u16()),
+        })
     }
 }
 
