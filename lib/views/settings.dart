@@ -73,13 +73,6 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (value) =>
                   context.read<AppState>().setShowTagProjectFilters(value),
             ),
-            AppListRow.toggle(
-              title: 'Show task state tags',
-              subtitle: 'Include READY, WAITING, SCHEDULED, and ACTIVE',
-              value: appState.showBuiltinTagsInTaskList,
-              onChanged: (value) =>
-                  context.read<AppState>().setShowBuiltinTagsInTaskList(value),
-            ),
           ]),
 
           const SizedBox(height: AppSpace.xl),

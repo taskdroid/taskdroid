@@ -77,9 +77,7 @@ Widget _host({
 }
 
 void main() {
-  testWidgets('virtual tags stay hidden and only state tags can be shown', (
-    tester,
-  ) async {
+  testWidgets('virtual tags never appear in task rows', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     final taskState = TaskState();
@@ -88,7 +86,6 @@ void main() {
         'home',
         'READY',
         'WAITING',
-        'SCHEDULED',
         'ACTIVE',
         'BLOCKED',
         'INSTANCE',
@@ -101,30 +98,13 @@ void main() {
     );
     await tester.pump();
 
-    // Default: only the real tag is listed.
     expect(find.text('+home'), findsOneWidget);
     expect(find.textContaining('READY'), findsNothing);
-    expect(find.textContaining('BLOCKED'), findsNothing);
-    expect(find.textContaining('INSTANCE'), findsNothing);
-
-    await appState.setShowBuiltinTagsInTaskList(true);
-    await tester.pump();
-
-    // Setting on: state tags are revealed after the real tag; the row shows at
-    // most three tags plus a count, so ACTIVE folds into "+2 more".
-    expect(
-      find.text('+home · +READY · +WAITING · +2 more'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('WAITING'), findsNothing);
+    expect(find.textContaining('ACTIVE'), findsNothing);
     expect(find.textContaining('BLOCKED'), findsNothing);
     expect(find.textContaining('INSTANCE'), findsNothing);
     expect(find.textContaining('PENDING'), findsNothing);
-
-    await appState.setShowBuiltinTagsInTaskList(false);
-    await tester.pump();
-
-    expect(find.text('+home'), findsOneWidget);
-    expect(find.textContaining('READY'), findsNothing);
   });
 
   testWidgets('the meta line joins project and the first three tags', (
@@ -138,10 +118,7 @@ void main() {
       _host(
         appState: appState,
         taskState: taskState,
-        task: _task(
-          project: 'work',
-          tags: const ['a', 'b', 'c', 'd', 'e'],
-        ),
+        task: _task(project: 'work', tags: const ['a', 'b', 'c', 'd', 'e']),
       ),
     );
     await tester.pump();
@@ -180,9 +157,8 @@ void main() {
     );
     await tester.pump();
 
-    final colorScheme = Theme.of(
-      tester.element(find.byType(TaskListItem)),
-    ).colorScheme;
+    final colorScheme = Theme.of(tester.element(find.byType(TaskListItem)))
+        .colorScheme;
     expect(
       tester.widget<Text>(find.text(formatTaskDate(todayIso))).style?.color,
       colorScheme.primary,
@@ -202,10 +178,7 @@ void main() {
     await tester.pump();
 
     expect(
-      tester
-          .widget<Text>(find.text(formatTaskDate(yesterdayIso)))
-          .style
-          ?.color,
+      tester.widget<Text>(find.text(formatTaskDate(yesterdayIso))).style?.color,
       colorScheme.error,
     );
   });

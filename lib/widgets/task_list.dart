@@ -66,10 +66,7 @@ class TaskListItem extends StatelessWidget {
     final isSelected = taskState.selectedTaskUuids.contains(task.uuid);
     final isSelectionMode = taskState.isSelectionMode;
 
-    final meta = _buildMetadata(
-      task,
-      showBuiltinTags: appState.showBuiltinTagsInTaskList,
-    );
+    final meta = _buildMetadata(task);
     final dueLabel = task.due == null ? null : formatTaskDate(task.due!);
     final dueTone = dueToneFor(task.due);
 
@@ -265,7 +262,7 @@ class TaskListItem extends StatelessWidget {
     return PriorityDot(priority: task.priority);
   }
 
-  String _buildMetadata(TaskView task, {required bool showBuiltinTags}) {
+  String _buildMetadata(TaskView task) {
     final parts = <String>[];
 
     final project = task.project;
@@ -273,7 +270,7 @@ class TaskListItem extends StatelessWidget {
       parts.add(project);
     }
 
-    final tags = visibleTaskTags(task.tags, showStateTags: showBuiltinTags);
+    final tags = userTags(task.tags);
     if (tags.isNotEmpty) {
       parts.addAll(tags.take(3).map((tag) => '+$tag'));
       if (tags.length > 3) {
