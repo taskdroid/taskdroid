@@ -56,9 +56,26 @@ Future<T?> showAppSheet<T>(
         ),
         duration: AppMotion.of(sheetContext, AppMotion.normal),
         curve: AppMotion.standard,
+        // A field focused while the keyboard opens asks to be scrolled into
+        // view before this lift has run, so it can end up behind the
+        // keyboard. Once the sheet has settled, bring the focused field back
+        // into view.
+        onEnd: _revealFocusedField,
         child: content,
       );
     },
+  );
+}
+
+void _revealFocusedField() {
+  final focusedContext = FocusManager.instance.primaryFocus?.context;
+  if (focusedContext == null || !focusedContext.mounted) return;
+  if (Scrollable.maybeOf(focusedContext) == null) return;
+  Scrollable.ensureVisible(
+    focusedContext,
+    duration: AppMotion.of(focusedContext, AppMotion.fast),
+    curve: AppMotion.standard,
+    alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
   );
 }
 
