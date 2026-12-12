@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/providers/task_state.dart';
-import 'package:taskdroid/services/task_queue_service.dart';
+import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/services/task_repository.dart';
 import 'package:taskdroid/src/rust/api.dart';
 

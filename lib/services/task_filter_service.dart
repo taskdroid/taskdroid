@@ -1,5 +1,5 @@
 import 'package:taskdroid/models/filter_tab.dart';
-import 'package:taskdroid/services/task_queue_service.dart';
+import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/services/task_query_language.dart';
 import 'package:taskdroid/src/rust/api.dart';
 
@@ -243,11 +243,10 @@ class TaskFilterService {
   }
 
   // --- fetch computation
+  /// [source] is what the search applies to: the current queue, or every
+  /// task when the search names a status. [queueView] only keys the cache.
   List<TaskView> getFilteredTasks({
-    required List<TaskView> allTasks,
-    required List<TaskView> readyTasks,
-    required List<TaskView> waitingTasks,
-    required List<TaskView> scheduledTasks,
+    required List<TaskView> source,
     required TaskQueueView queueView,
     required String effectiveSearchQuery,
   }) {
@@ -266,14 +265,6 @@ class TaskFilterService {
       return _cachedFilteredTasks!;
     }
 
-    final source = _displaySourceTasks(
-      parsedQuery: parsedQuery,
-      allTasks: allTasks,
-      readyTasks: readyTasks,
-      waitingTasks: waitingTasks,
-      scheduledTasks: scheduledTasks,
-      queueView: queueView,
-    );
     final now = DateTime.now().toUtc();
     var filtered = source
         .where((task) => matchesTaskFilters(task, now))
@@ -282,27 +273,6 @@ class TaskFilterService {
     _cachedFilteredTasks = filtered;
     _lastFilterKey = filterKey;
     return filtered;
-  }
-
-  List<TaskView> _displaySourceTasks({
-    required TaskQuery parsedQuery,
-    required List<TaskView> allTasks,
-    required List<TaskView> readyTasks,
-    required List<TaskView> waitingTasks,
-    required List<TaskView> scheduledTasks,
-    required TaskQueueView queueView,
-  }) {
-    if (parsedQuery.usesExplicitStatusScope) {
-      return allTasks;
-    }
-    switch (queueView) {
-      case TaskQueueView.ready:
-        return readyTasks;
-      case TaskQueueView.waiting:
-        return waitingTasks;
-      case TaskQueueView.scheduled:
-        return scheduledTasks;
-    }
   }
 
   List<String> _sortedStrings(Iterable<String> values) {

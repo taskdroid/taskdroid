@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:taskdroid/providers/app_state.dart';
 import 'package:taskdroid/providers/profile_state.dart';
 import 'package:taskdroid/providers/task_state.dart';
-import 'package:taskdroid/services/task_queue_service.dart' show TaskQueueView;
+import 'package:taskdroid/models/task_queue_view.dart' show TaskQueueView;
 import 'package:taskdroid/services/write_query_parser.dart';
 import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/theme/tokens.dart';

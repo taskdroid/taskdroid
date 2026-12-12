@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
-import 'package:taskdroid/services/task_queue_service.dart' show TaskQueueView;
+import 'package:taskdroid/models/task_queue_view.dart' show TaskQueueView;
 import 'package:taskdroid/widgets/queue_view_row.dart';
 
 import 'test_theme.dart';

@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:taskdroid/services/task_queue_service.dart' show TaskQueueView;
+import 'package:taskdroid/models/task_queue_view.dart' show TaskQueueView;
 import 'package:taskdroid/theme/tokens.dart';
 
 class BroadResultsBar extends StatelessWidget {
@@ -21,9 +21,11 @@ class BroadResultsBar extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.lg,
-        vertical: AppSpace.sm,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.lg,
+        AppSpace.sm,
+        AppSpace.xs,
+        AppSpace.sm,
       ),
       child: Row(
         children: [
@@ -58,7 +60,7 @@ class BroadResultsBar extends StatelessWidget {
                   ),
               ],
             ),
-            color: isSearchVisible
+            color: isSearchVisible || hasActiveFilters
                 ? theme.colorScheme.primary
                 : theme.colorScheme.onSurfaceVariant,
             tooltip: 'Toggle query',

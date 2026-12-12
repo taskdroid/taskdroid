@@ -8,9 +8,8 @@ import 'package:taskdroid/services/calendar_service.dart';
 import 'package:taskdroid/services/profile_storage.dart';
 import 'package:taskdroid/services/task_context_service.dart';
 import 'package:taskdroid/services/task_filter_service.dart';
-import 'package:taskdroid/services/task_queue_service.dart';
+import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/services/task_repository.dart';
-import 'package:taskdroid/services/task_selection_service.dart';
 import 'package:taskdroid/services/task_tab_service.dart';
 import 'package:taskdroid/services/task_query_language.dart';
 import 'package:taskdroid/src/rust/api.dart';
@@ -23,8 +22,6 @@ class TaskState extends ChangeNotifier {
   final TaskFilterService _filterService = TaskFilterService();
   final TaskTabService _tabService = TaskTabService();
   final TaskContextService _ctxService = TaskContextService();
-  final TaskSelectionService _selectionService = TaskSelectionService();
-  final TaskQueueService _queueService = TaskQueueService();
   final CalendarService _calendarService = CalendarService();
 
   bool _isSyncing = false;
@@ -33,13 +30,15 @@ class TaskState extends ChangeNotifier {
   int? _calendarId;
   int? _calendarReminderMinutes;
   Timer? _debounceFilterTimer;
+  TaskQueueView _queueView = TaskQueueView.ready;
+  final Set<String> _selectedUuids = {};
 
   TaskManager? get taskManager => _repo.taskManager;
   List<TaskView> get pendingTasks => _repo.readyTasks;
   List<TaskView> get waitingTasks => _repo.waitingTasks;
   List<TaskView> get scheduledTasks => _repo.scheduledTasks;
   List<TaskView> get allTasks => _repo.allTasks;
-  TaskQueueView get queueView => _queueService.queueView;
+  TaskQueueView get queueView => _queueView;
   bool get isLoading => _repo.isLoading;
   bool get isSyncing => _isSyncing;
   String? get error => _repo.error;
@@ -54,13 +53,19 @@ class TaskState extends ChangeNotifier {
   FilterMatchMode get projectMatchMode => _filterService.projectMatchMode;
   List<FilterTab> get filterTabs => _tabService.filterTabs;
   String? get currentProfileId => _currentProfileId;
-  Set<String> get selectedTaskUuids => _selectionService.selectedUuids;
-  bool get isSelectionMode => _selectionService.isNotEmpty;
+  Set<String> get selectedTaskUuids => Set.unmodifiable(_selectedUuids);
+  bool get isSelectionMode => _selectedUuids.isNotEmpty;
 
   bool get usesExplicitStatusScope =>
       _filterService.parseQuery(effectiveSearchQuery).usesExplicitStatusScope;
-  List<TaskView> get displaySourceTasks =>
-      usesExplicitStatusScope ? _repo.allTasks : _sourceTasksForCurrentView();
+  /// Every task when the search names a status, otherwise the current queue.
+  List<TaskView> get displaySourceTasks => usesExplicitStatusScope
+      ? _repo.allTasks
+      : switch (_queueView) {
+          TaskQueueView.ready => _repo.readyTasks,
+          TaskQueueView.waiting => _repo.waitingTasks,
+          TaskQueueView.scheduled => _repo.scheduledTasks,
+        };
 
   FilterTab? get currentTab => _tabService.currentTab();
 
@@ -135,11 +140,8 @@ class TaskState extends ChangeNotifier {
   }
 
   List<TaskView> get filteredTasks => _filterService.getFilteredTasks(
-    allTasks: _repo.allTasks,
-    readyTasks: _repo.readyTasks,
-    waitingTasks: _repo.waitingTasks,
-    scheduledTasks: _repo.scheduledTasks,
-    queueView: _queueService.queueView,
+    source: displaySourceTasks,
+    queueView: _queueView,
     effectiveSearchQuery: effectiveSearchQuery,
   );
 
@@ -155,18 +157,11 @@ class TaskState extends ChangeNotifier {
       _filterService.matchesTaskFilters(task, DateTime.now().toUtc());
 
   void setQueueView(TaskQueueView view) {
-    if (_queueService.queueView == view) return;
-    _queueService.setQueueView(view);
+    if (_queueView == view) return;
+    _queueView = view;
     _filterService.invalidateCache();
     notifyListeners();
   }
-
-  List<TaskView> _sourceTasksForCurrentView() =>
-      _queueService.sourceTasksForView(
-        _repo.readyTasks,
-        _repo.waitingTasks,
-        _repo.scheduledTasks,
-      );
 
   TaskView? findTaskByUuid(String uuid) => _repo.findTaskByUuid(uuid);
 
@@ -319,17 +314,17 @@ class TaskState extends ChangeNotifier {
   }
 
   void toggleTaskSelection(String uuid) {
-    _selectionService.toggle(uuid);
+    if (!_selectedUuids.remove(uuid)) _selectedUuids.add(uuid);
     notifyListeners();
   }
 
   void clearSelection() {
-    _selectionService.clear();
+    _selectedUuids.clear();
     notifyListeners();
   }
 
   Future<String?> bulkMarkDone() async {
-    final ids = _selectionService.selectedUuids
+    final ids = _selectedUuids
         .where(
           (uuid) => _repo.findTaskByUuid(uuid)?.isRecurringTemplate != true,
         )
@@ -359,7 +354,7 @@ class TaskState extends ChangeNotifier {
   }
 
   Future<String?> bulkDelete() async {
-    final ids = _selectionService.selectedUuids
+    final ids = _selectedUuids
         .where(
           (uuid) => _repo.findTaskByUuid(uuid)?.isRecurringTemplate != true,
         )
