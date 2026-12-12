@@ -16,6 +16,7 @@ import 'package:taskdroid/widgets/filter_picker_sheet.dart';
 import 'package:taskdroid/widgets/filter_tabs.dart';
 import 'package:taskdroid/widgets/queue_view_row.dart';
 import 'package:taskdroid/widgets/sync_result_snackbar.dart';
+import 'package:taskdroid/widgets/task_action_snackbar.dart';
 import 'package:taskdroid/widgets/task_editor.dart';
 import 'package:taskdroid/widgets/task_list.dart';
 import 'package:taskdroid/widgets/task_search_row.dart';
@@ -371,11 +372,11 @@ class _HomePageState extends State<HomePage>
           onPressed: () async {
             final error = await taskState.bulkMarkDone();
             if (!context.mounted) return;
-            _showUndoSnack(
+            showTaskActionSnackBar(
               context,
-              error ?? '$count tasks completed',
-              isError: error != null,
-              onUndo: error == null ? taskState.undo : null,
+              error: error,
+              success: '$count tasks completed',
+              onUndo: taskState.undo,
             );
           },
         ),
@@ -385,11 +386,11 @@ class _HomePageState extends State<HomePage>
           onPressed: () async {
             final error = await taskState.bulkDelete();
             if (!context.mounted) return;
-            _showUndoSnack(
+            showTaskActionSnackBar(
               context,
-              error ?? '$count tasks deleted',
-              isError: error != null,
-              onUndo: error == null ? taskState.undo : null,
+              error: error,
+              success: '$count tasks deleted',
+              onUndo: taskState.undo,
             );
           },
         ),
@@ -496,34 +497,6 @@ class _HomePageState extends State<HomePage>
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(error ?? 'Task created')));
-  }
-
-  void _showUndoSnack(
-    BuildContext context,
-    String message, {
-    required bool isError,
-    Future<String?> Function()? onUndo,
-  }) {
-    final theme = Theme.of(context);
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError
-            ? theme.colorScheme.error
-            : theme.colorScheme.primaryContainer,
-        behavior: SnackBarBehavior.floating,
-        action: onUndo == null
-            ? null
-            : SnackBarAction(
-                label: 'Undo',
-                textColor: isError
-                    ? theme.colorScheme.onError
-                    : theme.colorScheme.onPrimaryContainer,
-                onPressed: () => onUndo(),
-              ),
-      ),
-    );
   }
 }
 

@@ -13,6 +13,7 @@ import 'package:taskdroid/views/task_detail.dart';
 import 'package:taskdroid/widgets/common/app_pressable.dart';
 import 'package:taskdroid/widgets/common/fade_slide_in.dart';
 import 'package:taskdroid/widgets/common/priority_dot.dart';
+import 'package:taskdroid/widgets/task_action_snackbar.dart';
 
 class TaskListView extends StatefulWidget {
   const TaskListView({super.key, required this.tasks, required this.onRefresh});
@@ -224,39 +225,34 @@ class TaskListItem extends StatelessWidget {
         if (action == SwipeAction.delete) {
           final error = await taskState.deleteTask(task.uuid);
           if (!context.mounted) return error == null;
-          _showSnack(
+          showTaskActionSnackBar(
             context,
-            error ?? 'Task deleted',
-            taskState,
-            canUndo: error == null,
+            error: error,
+            success: 'Task deleted',
+            onUndo: taskState.undo,
           );
           if (error == null) {
-            unawaited(taskState.refreshPendingTasks());
+            await taskState.refreshPendingTasks();
             unawaited(taskState.refreshAutocompleteData());
           }
           return error == null;
         }
 
         if (task.isRecurringTemplate) {
-          _showSnack(
-            context,
-            'Recurring series templates cannot be completed. Delete the series or set Repeat Until instead.',
-            taskState,
-            canUndo: false,
-          );
+          showTaskActionSnackBar(context, error: recurringTemplateDoneMessage);
           return false;
         }
 
         final error = await taskState.markTaskDone(task.uuid);
         if (!context.mounted) return error == null;
-        _showSnack(
+        showTaskActionSnackBar(
           context,
-          error ?? 'Task done',
-          taskState,
-          canUndo: error == null,
+          error: error,
+          success: 'Task done',
+          onUndo: taskState.undo,
         );
         if (error == null) {
-          unawaited(taskState.refreshPendingTasks());
+          await taskState.refreshPendingTasks();
           unawaited(taskState.refreshAutocompleteData());
         }
         return error == null;
@@ -363,30 +359,6 @@ class TaskListItem extends StatelessWidget {
       DueTone.today => AppStatusColors.warning(colorScheme),
       _ => colorScheme.onSurfaceVariant,
     };
-  }
-
-  void _showSnack(
-    BuildContext context,
-    String message,
-    TaskState taskState, {
-    required bool canUndo,
-  }) {
-    final theme = Theme.of(context);
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: theme.colorScheme.inverseSurface,
-        action: canUndo
-            ? SnackBarAction(
-                label: 'Undo',
-                textColor: theme.colorScheme.onInverseSurface,
-                onPressed: () => taskState.undo(),
-              )
-            : null,
-      ),
-    );
   }
 
   Widget _buildSwipeBackground(

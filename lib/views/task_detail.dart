@@ -9,6 +9,7 @@ import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/services/calendar_service.dart';
 import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/theme/tokens.dart';
+import 'package:taskdroid/widgets/task_action_snackbar.dart';
 import 'package:taskdroid/widgets/common/app_collapsible_section.dart';
 import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
@@ -407,29 +408,18 @@ class _DetailActions extends StatelessWidget {
   Future<void> _markDone(BuildContext context) async {
     final taskState = context.read<TaskState>();
     if (task.isRecurringTemplate) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Recurring series templates cannot be completed. Delete the series or set Repeat Until instead.',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showTaskActionSnackBar(context, error: recurringTemplateDoneMessage);
       return;
     }
 
     final error = await taskState.markTaskDoneSingle(task.uuid);
     if (!context.mounted) return;
 
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error ?? 'Task completed'),
-        behavior: SnackBarBehavior.floating,
-        action: error == null
-            ? SnackBarAction(label: 'Undo', onPressed: () => taskState.undo())
-            : null,
-      ),
+    showTaskActionSnackBar(
+      context,
+      error: error,
+      success: 'Task completed',
+      onUndo: taskState.undo,
     );
 
     if (error == null) Navigator.of(context).pop();
@@ -459,22 +449,15 @@ class _DetailActions extends StatelessWidget {
         ],
       );
 
-      if (scope == null) return;
+      if (scope == null || !context.mounted) return;
       if (scope == SeriesScope.entire) {
         final error = await taskState.deleteTaskSeries(task.uuid);
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error ?? 'Series deleted'),
-            behavior: SnackBarBehavior.floating,
-            action: error == null
-                ? SnackBarAction(
-                    label: 'Undo',
-                    onPressed: () => taskState.undo(),
-                  )
-                : null,
-          ),
+        showTaskActionSnackBar(
+          context,
+          error: error,
+          success: 'Series deleted',
+          onUndo: taskState.undo,
         );
         if (error == null && context.mounted) Navigator.of(context).pop();
         return;
@@ -483,15 +466,11 @@ class _DetailActions extends StatelessWidget {
 
     final error = await taskState.deleteTaskSingle(task.uuid);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error ?? 'Task deleted'),
-        behavior: SnackBarBehavior.floating,
-        action: error == null
-            ? SnackBarAction(label: 'Undo', onPressed: () => taskState.undo())
-            : null,
-      ),
+    showTaskActionSnackBar(
+      context,
+      error: error,
+      success: 'Task deleted',
+      onUndo: taskState.undo,
     );
     if (error == null && context.mounted) Navigator.of(context).pop();
   }
@@ -829,12 +808,9 @@ class _NotesSection extends StatelessWidget {
 
     if (result != null && result.isNotEmpty && context.mounted) {
       final taskState = context.read<TaskState>();
-      final error = await Future.delayed(
-        Duration.zero,
-        () => taskState.updateTask(
-          task.uuid,
-          emptyUpdateParams(addAnnotation: result),
-        ),
+      final error = await taskState.updateTask(
+        task.uuid,
+        emptyUpdateParams(addAnnotation: result),
       );
       if (error != null && context.mounted) {
         ScaffoldMessenger.of(context)
@@ -876,7 +852,11 @@ class _CalendarSyncStatusState extends State<_CalendarSyncStatus> {
   @override
   void didUpdateWidget(covariant _CalendarSyncStatus oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.task.uuid != widget.task.uuid) {
+    if (oldWidget.task.uuid != widget.task.uuid ||
+        oldWidget.isCalendarSyncEnabled != widget.isCalendarSyncEnabled ||
+        oldWidget.task.due != widget.task.due ||
+        oldWidget.task.scheduled != widget.task.scheduled ||
+        oldWidget.task.wait != widget.task.wait) {
       _exists = null;
       _check();
     }
@@ -890,7 +870,7 @@ class _CalendarSyncStatusState extends State<_CalendarSyncStatus> {
       if (!mounted || widget.task.uuid != uuid) return;
       setState(() => _exists = exists);
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || widget.task.uuid != uuid) return;
       setState(() => _exists = false);
     }
   }
