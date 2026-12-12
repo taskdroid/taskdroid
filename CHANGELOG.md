@@ -2,6 +2,65 @@
 
 ## [Unreleased]
 
+### Added
+
+- Home screen widgets: a task list for a chosen profile, context and filter
+  tab, and a quick add button that opens the New Task sheet with the context's
+  defaults. Each widget keeps its own setup, whatever is active in the app.
+
+### Changed
+
+- Refreshed the whole app on one set of design tokens. Task rows show the due
+  date inline, an urgency pill and distinct priority colours. Active tasks are
+  tinted and show how long they have been running. Row details wrap to a
+  second line instead of being cut off.
+- The Ready / Waiting / Scheduled selector is a segmented pill with counts
+  that are never truncated. The search field is a capsule beside it.
+- Filter tabs are plain text tabs. Adding and renaming a tab use a sheet.
+- Task details, Settings, Profiles & Sync, Data Management, onboarding and the
+  drawer are rebuilt on list rows and section cards.
+- List rows fade in briefly when the list loads (off with reduce motion).
+- Large task lists load faster: the most urgent tasks appear first and more
+  load as you scroll. Switching between Ready, Waiting and Scheduled no longer
+  reloads the list.
+- Upgraded to TaskChampion 3.2 and updated the other Rust dependencies,
+  including the TLS libraries.
+- The app is smaller, by about a quarter on arm64, as sync backends it never
+  used are no longer built in.
+
+### Fixed
+
+- Lists of more than 5,000 tasks are no longer cut off.
+- A search with "or" stays inside the active context and filter tab, and the
+  result count respects the tag and project filters.
+- Calendar sync works with large task lists. With about 800 dated tasks or
+  more, no events were added and no error was shown.
+- Turning on calendar sync or changing the calendar covers every open task,
+  not only those matching the current search and filters.
+- Undoing a completed or deleted task restores its calendar event.
+- Tasks that block or are blocked by others have the right urgency straight
+  after a sync, not only after the next edit or restart.
+- The dependency picker offers every open task, not only those matching the
+  current search and filters.
+- Turning "Trust user CA certificates" on or off applies from the next sync
+  or server test, with no app restart.
+- A failed sync explains the cause in plain words, such as a refused
+  connection or an untrusted certificate, with the full error under Details.
+- Profile names that would share a storage folder are rejected in onboarding
+  and in the profile editor.
+- Until a theme is picked, the app follows the system's light or dark mode, so
+  onboarding no longer shows Dark selected on a light screen.
+- The Undo message and sync errors go away by themselves instead of staying on
+  screen until dismissed.
+- Status bar icons are dark in light mode, instead of white on white.
+- Search text stays vertically centred in the search field.
+- A field focused as the keyboard opens in a sheet is scrolled back into view.
+
+### Removed
+
+- The "Show task state tags" setting. Task rows always show only your own tags;
+  searches such as +READY or +ACTIVE still work.
+
 ## [0.3.0] - 2026-11-16
 
 ### Added
