@@ -209,33 +209,42 @@ class AppDrawer extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           const AppSheetHeader(title: 'Switch Profile'),
-          ...profiles.map((profile) {
-            final isCurrent = profile.id == state.currentProfileId;
-            return ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: profiles.map((profile) {
+                  final isCurrent = profile.id == state.currentProfileId;
+                  final initial = profile.name.isNotEmpty
+                      ? profile.name[0].toUpperCase()
+                      : 'T';
+                  return ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: isCurrent
+                          ? colorScheme.primary
+                          : colorScheme.surfaceContainerHighest,
+                      foregroundColor: isCurrent
+                          ? colorScheme.onPrimary
+                          : colorScheme.onSurfaceVariant,
+                      child: Text(initial),
+                    ),
+                    title: Text(
+                      profile.name,
+                      style: TextStyle(
+                        fontWeight: isCurrent
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                    ),
+                    trailing: isCurrent
+                        ? Icon(Icons.check_circle, color: colorScheme.primary)
+                        : null,
+                    onTap: () => Navigator.pop(context, profile.id),
+                  );
+                }).toList(),
               ),
-              leading: CircleAvatar(
-                backgroundColor: isCurrent
-                    ? colorScheme.primary
-                    : colorScheme.surfaceContainerHighest,
-                foregroundColor: isCurrent
-                    ? colorScheme.onPrimary
-                    : colorScheme.onSurfaceVariant,
-                child: Text(profile.name[0].toUpperCase()),
-              ),
-              title: Text(
-                profile.name,
-                style: TextStyle(
-                  fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-                ),
-              ),
-              trailing: isCurrent
-                  ? Icon(Icons.check_circle, color: colorScheme.primary)
-                  : null,
-              onTap: () => Navigator.pop(context, profile.id),
-            );
-          }),
+            ),
+          ),
           const SizedBox(height: AppSpace.lg),
         ],
       ),

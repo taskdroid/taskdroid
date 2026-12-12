@@ -148,9 +148,6 @@ class _Tab extends StatelessWidget {
           children: [
             const AppSheetHeader(title: 'Tab Options'),
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
               leading: Icon(
                 Icons.edit_outlined,
                 color: theme.colorScheme.primary,
@@ -162,9 +159,6 @@ class _Tab extends StatelessWidget {
               onTap: () => Navigator.pop(context, _TabMenuAction.rename),
             ),
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
               leading: Icon(
                 Icons.delete_outline,
                 color: canDelete ? theme.colorScheme.error : null,

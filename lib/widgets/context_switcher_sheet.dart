@@ -101,9 +101,6 @@ Future<void> showContextSwitcherSheet(
                       ),
                       const SizedBox(height: AppSpace.sm),
                       ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: AppSpace.lg,
-                        ),
                         leading: Icon(
                           activeId == null
                               ? Icons.radio_button_checked
@@ -186,7 +183,6 @@ class _ContextListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
       leading: Icon(
         isActive ? Icons.radio_button_checked : Icons.radio_button_unchecked,
         color: isActive
@@ -240,9 +236,6 @@ class _ContextListTile extends StatelessWidget {
           children: [
             AppSheetHeader(title: taskContext.name),
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
               leading: Icon(
                 Icons.edit_outlined,
                 color: theme.colorScheme.primary,
@@ -254,9 +247,6 @@ class _ContextListTile extends StatelessWidget {
               onTap: () => Navigator.pop(context, _ContextAction.edit),
             ),
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
               leading: Icon(
                 Icons.delete_outline,
                 color: theme.colorScheme.error,

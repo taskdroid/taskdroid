@@ -233,9 +233,6 @@ class _SettingsPageState extends State<SettingsPage> {
           AppSheetHeader(title: title),
           for (final action in SwipeAction.values)
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
               title: Text(_getActionName(action)),
               trailing: action == current ? const Icon(Icons.check) : null,
               onTap: () => Navigator.pop(sheetContext, action),
@@ -311,7 +308,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final result = await showAppSheet<String>(
       context,
       builder: (ctx) {
-        const tilePadding = EdgeInsets.symmetric(horizontal: AppSpace.lg);
         return ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.only(bottom: AppSpace.xl),
@@ -319,7 +315,6 @@ class _SettingsPageState extends State<SettingsPage> {
             const AppSheetHeader(title: 'Storage location'),
             for (final location in locations)
               ListTile(
-                contentPadding: tilePadding,
                 title: Text(location.label),
                 subtitle: Text(
                   location.path,
@@ -332,7 +327,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 onTap: () => Navigator.pop(ctx, location.path),
               ),
             ListTile(
-              contentPadding: tilePadding,
               leading: const Icon(Icons.folder_open_rounded),
               title: const Text('Pick a folder from device…'),
               subtitle: const Text('Browse internal storage'),
@@ -599,7 +593,6 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           const AppSheetHeader(title: 'Calendar'),
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
             leading: const Icon(Icons.auto_awesome_outlined),
             title: const Text('Default writable calendar'),
             subtitle: const Text('Use Android primary calendar when possible'),
@@ -608,9 +601,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           for (final calendar in calendars)
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
               title: Text(calendar.name),
               subtitle: Text(
                 [
@@ -642,7 +632,6 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _chooseCalendarReminder(BuildContext context) async {
     final profileState = context.read<ProfileState>();
     final current = profileState.currentProfile?.calendarReminderMinutes;
-    const tilePadding = EdgeInsets.symmetric(horizontal: AppSpace.lg);
     final selected = await showAppSheet<int>(
       context,
       // A list, not a Column: seven options can outgrow the default sheet
@@ -653,14 +642,12 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           const AppSheetHeader(title: 'Calendar reminder'),
           ListTile(
-            contentPadding: tilePadding,
             title: const Text('No reminder'),
             trailing: current == null ? const Icon(Icons.check) : null,
             onTap: () => Navigator.pop(sheetContext, -1),
           ),
           for (final minutes in const [0, 5, 10, 15, 30, 60])
             ListTile(
-              contentPadding: tilePadding,
               title: Text(_formatReminder(minutes)),
               trailing: current == minutes ? const Icon(Icons.check) : null,
               onTap: () => Navigator.pop(sheetContext, minutes),

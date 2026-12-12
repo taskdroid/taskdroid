@@ -272,7 +272,6 @@ class _CredentialsPageState extends State<CredentialsPage> {
   /// the old dropdown did; picking New profile clears the form.
   Future<void> _pickProfile(ProfileState profileState) async {
     const newProfile = '__new__';
-    const tilePadding = EdgeInsets.symmetric(horizontal: AppSpace.lg);
 
     final picked = await showAppSheet<String>(
       context,
@@ -284,7 +283,6 @@ class _CredentialsPageState extends State<CredentialsPage> {
           const AppSheetHeader(title: 'Switch profile'),
           for (final profile in profileState.profiles)
             ListTile(
-              contentPadding: tilePadding,
               title: Text(profile.name),
               trailing: _isEditing && profile.id == _editingProfileId
                   ? const Icon(Icons.check)
@@ -292,7 +290,6 @@ class _CredentialsPageState extends State<CredentialsPage> {
               onTap: () => Navigator.pop(sheetContext, profile.id),
             ),
           ListTile(
-            contentPadding: tilePadding,
             leading: const Icon(Icons.add),
             title: const Text('New profile'),
             onTap: () => Navigator.pop(sheetContext, newProfile),
@@ -736,9 +733,6 @@ class _CredentialsPageState extends State<CredentialsPage> {
                   );
                   return ListTile(
                     dense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpace.lg,
-                    ),
                     title: Text(entry.key, style: mono),
                     subtitle: Text(
                       entry.value,

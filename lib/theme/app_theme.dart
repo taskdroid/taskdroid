@@ -34,6 +34,10 @@ ThemeData buildAppTheme(Brightness brightness) {
       scrolledUnderElevation: 0,
       backgroundColor: Colors.transparent,
     ),
+    // Sheets, menus and settings rows all sit on the 16 dp gutter.
+    listTileTheme: const ListTileThemeData(
+      contentPadding: EdgeInsets.symmetric(horizontal: AppSpace.lg),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),

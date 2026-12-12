@@ -278,9 +278,6 @@ class _TaskEditorState extends State<TaskEditor> {
           const AppSheetHeader(title: 'Priority'),
           for (final (code, label) in options)
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
               leading: const Icon(Icons.flag_outlined),
               title: Text(label),
               trailing: _selectedPriority == code
@@ -793,18 +790,12 @@ class _ProjectPickerSheetState extends State<_ProjectPickerSheet> {
             children: [
               if (canUseTyped)
                 ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: AppSpace.lg,
-                  ),
                   leading: const Icon(Icons.add),
                   title: Text('Use "$query"'),
                   onTap: () => Navigator.pop(context, query),
                 ),
               for (final project in matches)
                 ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: AppSpace.lg,
-                  ),
                   leading: const Icon(Icons.folder_outlined),
                   title: Text(project),
                   trailing: project == widget.selected

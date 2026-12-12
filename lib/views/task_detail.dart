@@ -182,14 +182,12 @@ class TaskDetailView extends StatelessWidget {
         children: [
           const AppSheetHeader(title: 'Edit recurring task'),
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
             leading: const Icon(Icons.event_available_outlined),
             title: const Text('This instance only'),
             subtitle: const Text('Change just this occurrence'),
             onTap: () => Navigator.pop(ctx, SeriesScope.single),
           ),
           ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
             leading: const Icon(Icons.all_inclusive),
             title: const Text('Entire series'),
             subtitle: const Text('Update the template and pending instances'),
@@ -454,18 +452,12 @@ class _DetailActions extends StatelessWidget {
             children: [
               const AppSheetHeader(title: 'Delete recurring task'),
               ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: AppSpace.lg,
-                ),
                 leading: const Icon(Icons.delete_outline),
                 title: const Text('This task only'),
                 subtitle: const Text('Delete only this single task'),
                 onTap: () => Navigator.pop(ctx, SeriesScope.single),
               ),
               ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: AppSpace.lg,
-                ),
                 leading: Icon(Icons.delete_sweep, color: error),
                 title: Text('Entire series', style: TextStyle(color: error)),
                 subtitle: const Text('Delete this task and all its instances'),
