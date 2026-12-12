@@ -40,10 +40,7 @@ Future<void> showContextSwitcherSheet(
                     },
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: AppSpace.lg),
-                  child: Divider(),
-                ),
+                const SizedBox(height: AppSpace.sm),
                 if (contexts.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(
@@ -68,10 +65,7 @@ Future<void> showContextSwitcherSheet(
                           const SizedBox(height: 16),
                           TextButton.icon(
                             onPressed: () async {
-                              if (await _showDefineDialog(
-                                context,
-                                taskState,
-                              )) {
+                              if (await _showDefineDialog(context, taskState)) {
                                 setModalState(() {});
                               }
                             },
@@ -105,10 +99,7 @@ Future<void> showContextSwitcherSheet(
                           ),
                         ),
                       ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: AppSpace.lg),
-                        child: Divider(),
-                      ),
+                      const SizedBox(height: AppSpace.sm),
                       ListTile(
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: AppSpace.lg,

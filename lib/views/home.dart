@@ -308,7 +308,10 @@ class _HomePageState extends State<HomePage>
         borderRadius: BorderRadius.circular(AppRadius.chip),
         onTap: () => showContextSwitcherSheet(context, taskState),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.sm,
+            vertical: AppSpace.xs,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -327,7 +330,7 @@ class _HomePageState extends State<HomePage>
       leading: Builder(
         builder: (context) {
           return Padding(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(AppSpace.sm),
             child: InkWell(
               borderRadius: BorderRadius.circular(50),
               onTap: () => Scaffold.of(context).openDrawer(),
@@ -337,9 +340,8 @@ class _HomePageState extends State<HomePage>
                 foregroundColor: theme.colorScheme.onPrimaryContainer,
                 child: Text(
                   initials,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),

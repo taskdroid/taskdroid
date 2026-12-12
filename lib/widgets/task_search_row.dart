@@ -196,6 +196,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
     final theme = Theme.of(context);
     final showFilterBy =
         context.watch<AppState?>()?.showTagProjectFilters ?? true;
+    final chipLabelStyle = theme.textTheme.labelMedium;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -237,8 +238,8 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                   onTap: () => _showSyntaxHelp(context),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
+                      horizontal: AppSpace.md,
+                      vertical: AppSpace.sm,
                     ),
                     child: SizedBox(
                       width: 24,
@@ -251,6 +252,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                             left: -5,
                             bottom: -5,
                             child: Container(
+                              // 1 px ring separating the badge from the icon
                               padding: const EdgeInsets.all(1),
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
@@ -293,14 +295,14 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
           ),
           if (_searchController.text.isNotEmpty) ...[
             if (_suggestions.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpace.sm),
               _QuerySuggestionDropdown(
                 suggestions: _suggestions,
                 iconForType: _suggestionIcon,
                 onSelected: _applySuggestion,
               ),
             ],
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpace.sm),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(
@@ -326,7 +328,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                         ? theme.colorScheme.onErrorContainer
                         : theme.colorScheme.onSecondaryContainer,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpace.sm),
                   Expanded(
                     child: Text(
                       widget.parsedQuery.issues.isNotEmpty
@@ -348,8 +350,8 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
           if (showFilterBy) const SizedBox(height: AppSpace.sm),
           if (showFilterBy)
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: AppSpace.sm,
+              runSpacing: AppSpace.sm,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Row(
@@ -369,7 +371,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                           ? theme.colorScheme.primaryContainer
                           : null,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AppSpace.sm),
                     Icon(
                       widget.tagMatchMode == FilterMatchMode.and
                           ? Icons.call_merge
@@ -397,7 +399,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                           ? theme.colorScheme.primaryContainer
                           : null,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AppSpace.sm),
                     Icon(
                       widget.projectMatchMode == FilterMatchMode.and
                           ? Icons.call_merge
@@ -410,17 +412,17 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
               ],
             ),
           if (hasFilters) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpace.sm),
             Align(
               alignment: Alignment.centerLeft,
               child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: AppSpace.sm,
+                runSpacing: AppSpace.sm,
                 children: [
                   ...widget.includeTags.map(
                     (tag) => InputChip(
                       avatar: const Icon(Icons.add, size: 14),
-                      label: Text(tag, style: const TextStyle(fontSize: 12)),
+                      label: Text(tag, style: chipLabelStyle),
                       onDeleted: () => widget.onRemoveTag(tag),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -428,7 +430,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                   ...widget.excludeTags.map(
                     (tag) => InputChip(
                       avatar: const Icon(Icons.remove, size: 14),
-                      label: Text(tag, style: const TextStyle(fontSize: 12)),
+                      label: Text(tag, style: chipLabelStyle),
                       onDeleted: () => widget.onRemoveExcludedTag(tag),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -436,10 +438,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                   ...widget.includeProjects.map(
                     (project) => InputChip(
                       avatar: const Icon(Icons.add, size: 14),
-                      label: Text(
-                        project,
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                      label: Text(project, style: chipLabelStyle),
                       onDeleted: () => widget.onRemoveProject(project),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -447,10 +446,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                   ...widget.excludeProjects.map(
                     (project) => InputChip(
                       avatar: const Icon(Icons.folder_outlined, size: 14),
-                      label: Text(
-                        project,
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                      label: Text(project, style: chipLabelStyle),
                       onDeleted: () => widget.onRemoveExcludedProject(project),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -583,7 +579,7 @@ class _SearchSyntaxSheet extends StatelessWidget {
           const SizedBox(height: AppSpace.sm),
           for (final (code, description) in entries)
             Padding(
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(bottom: AppSpace.sm),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -623,22 +619,18 @@ class _QuerySuggestionDropdown extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 280),
-        child: ListView.separated(
+        child: ListView.builder(
           padding: EdgeInsets.zero,
           shrinkWrap: true,
           itemCount: suggestions.length,
-          separatorBuilder: (context, index) => Divider(
-            height: 1,
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
           itemBuilder: (context, index) {
             final suggestion = suggestions[index];
             return InkWell(
               onTap: () => onSelected(suggestion),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
+                  horizontal: AppSpace.md,
+                  vertical: AppSpace.sm,
                 ),
                 child: Row(
                   children: [
@@ -647,7 +639,7 @@ class _QuerySuggestionDropdown extends StatelessWidget {
                       size: 18,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpace.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -673,7 +665,7 @@ class _QuerySuggestionDropdown extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AppSpace.sm),
                     Icon(
                       Icons.north_west,
                       size: 14,
