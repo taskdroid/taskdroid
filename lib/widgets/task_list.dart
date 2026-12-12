@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:taskdroid/models/task_dates.dart';
 import 'package:taskdroid/models/task_virtual_flags.dart';
 import 'package:taskdroid/providers/app_state.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/src/rust/api.dart';
+import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/views/task_detail.dart';
+import 'package:taskdroid/widgets/common/app_pressable.dart';
 
 class TaskListView extends StatelessWidget {
   const TaskListView({super.key, required this.tasks, required this.onRefresh});
@@ -20,13 +23,18 @@ class TaskListView extends StatelessWidget {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: TaskListItem(task: tasks[index]),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) => Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AppSpace.sm / 2,
+                  ),
+                  child: TaskListItem(task: tasks[index]),
+                ),
+                childCount: tasks.length,
               ),
-              childCount: tasks.length,
             ),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 120)),
@@ -51,126 +59,110 @@ class TaskListItem extends StatelessWidget {
     final isSelected = taskState.selectedTaskUuids.contains(task.uuid);
     final isSelectionMode = taskState.isSelectionMode;
 
-    final borderRadius = BorderRadius.circular(16);
+    final meta = _buildMetadata(
+      task,
+      showBuiltinTags: appState.showBuiltinTagsInTaskList,
+    );
+    final dueLabel = task.due == null ? null : formatTaskDate(task.due!);
+    final dueTone = dueToneFor(task.due);
 
-    final tile = Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: borderRadius,
-        side: BorderSide(
-          color: isSelected
-              ? colorScheme.primary
-              : colorScheme.outlineVariant.withValues(alpha: 0.5),
-          width: isSelected ? 2 : 1,
+    final tile = AppPressable(
+      onTap: () {
+        if (isSelectionMode) {
+          taskState.toggleTaskSelection(task.uuid);
+          return;
+        }
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => TaskDetailPage(taskUuid: task.uuid),
+          ),
+        );
+      },
+      onLongPress: () => taskState.toggleTaskSelection(task.uuid),
+      child: Container(
+        constraints: BoxConstraints(
+          minHeight: meta.isEmpty ? AppRow.single : AppRow.twoLine,
         ),
-      ),
-      color: isSelected ? colorScheme.primaryContainer : colorScheme.surface,
-      clipBehavior: Clip.antiAlias, // Ensures InkWell respects border radius
-      child: InkWell(
-        onTap: () {
-          if (isSelectionMode) {
-            taskState.toggleTaskSelection(task.uuid);
-            return;
-          }
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => TaskDetailPage(taskUuid: task.uuid),
-            ),
-          );
-        },
-        onLongPress: () => taskState.toggleTaskSelection(task.uuid),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2, right: 12),
-                child: Icon(
-                  isSelected ? Icons.check_circle : Icons.circle_outlined,
-                  size: 22,
-                  color: isSelected ? colorScheme.primary : colorScheme.outline,
-                ),
-              ),
-
-              // Text Content
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            task.description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              height: 1.2,
-                            ),
-                          ),
-                        ),
-                        if (task.isActive) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.shade600,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: const Icon(
-                              Icons.play_arrow_rounded,
-                              size: 16,
-                              color: Colors.black,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _buildMetadata(
-                        task,
-                        showBuiltinTags: appState.showBuiltinTagsInTaskList,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-
-              // Urgency Pill
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _urgencyColor(
-                    task.urgency,
-                    colorScheme,
-                  ).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  task.urgency.toStringAsFixed(1),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: _urgencyColor(task.urgency, colorScheme),
-                    fontWeight: FontWeight.w700,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.lg,
+          vertical: AppSpace.md,
+        ),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? colorScheme.primaryContainer
+              : colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Fixed slot, centred on the first title line.
+            SizedBox(
+              width: 20,
+              child: Padding(
+                padding: const EdgeInsets.only(top: AppSpace.xs),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: _leadingMark(
+                    colorScheme: colorScheme,
+                    isSelectionMode: isSelectionMode,
+                    isSelected: isSelected,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    task.description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(height: AppSpace.xs),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (dueLabel != null)
+                  Text(
+                    dueLabel,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: _dueColor(dueTone, colorScheme),
+                    ),
+                  ),
+                if (dueLabel != null) const SizedBox(height: AppSpace.xs),
+                Text(
+                  task.urgency.toStringAsFixed(1),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: _urgencyColor(task.urgency, colorScheme),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -242,37 +234,83 @@ class TaskListItem extends StatelessWidget {
     );
   }
 
+  Widget _leadingMark({
+    required ColorScheme colorScheme,
+    required bool isSelectionMode,
+    required bool isSelected,
+  }) {
+    if (isSelectionMode) {
+      return Icon(
+        isSelected ? Icons.check_circle : Icons.circle_outlined,
+        size: 20,
+        color: isSelected ? colorScheme.primary : colorScheme.outline,
+      );
+    }
+
+    if (task.isActive) {
+      return Icon(
+        Icons.play_arrow_rounded,
+        size: 18,
+        color: colorScheme.tertiary,
+      );
+    }
+
+    final color = switch (task.priority) {
+      'H' => colorScheme.error,
+      'M' => colorScheme.tertiary,
+      'L' => colorScheme.primary.withValues(alpha: 0.6),
+      _ => colorScheme.outlineVariant,
+    };
+
+    return Container(
+      width: 10,
+      height: 10,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+    );
+  }
+
   String _buildMetadata(TaskView task, {required bool showBuiltinTags}) {
     final parts = <String>[];
 
-    if (task.project != null && task.project!.isNotEmpty) {
-      parts.add(task.project!);
+    final project = task.project;
+    if (project != null && project.isNotEmpty) {
+      parts.add(project);
     }
 
     final tags = visibleTaskTags(task.tags, showStateTags: showBuiltinTags);
     if (tags.isNotEmpty) {
-      parts.add(tags.join(', '));
-    }
-
-    if (task.due != null) {
-      parts.add(_formatDate(task.due!));
-    }
-
-    if (task.recurrence != null && task.recurrence!.isNotEmpty) {
-      if (task.isRecurringInstance) {
-        parts.add('Instance - ${task.recurrence!}');
-      } else if (task.isRecurringTemplate) {
-        parts.add('Series - ${task.recurrence!}');
-      } else {
-        parts.add('Repeats ${task.recurrence!}');
+      parts.addAll(tags.take(3).map((tag) => '+$tag'));
+      if (tags.length > 3) {
+        parts.add('+${tags.length - 3} more');
       }
     }
 
-    if (parts.isEmpty) {
-      return 'No metadata';
+    final recurrence = task.recurrence;
+    if (recurrence != null && recurrence.isNotEmpty) {
+      parts.add(
+        task.isRecurringTemplate ? 'Series $recurrence' : '↻ $recurrence',
+      );
     }
 
-    return parts.join(' • ');
+    if (task.isBlocked) {
+      parts.add('Blocked');
+    }
+
+    return parts.join(' · ');
+  }
+
+  Color _dueColor(DueTone tone, ColorScheme colorScheme) {
+    return switch (tone) {
+      DueTone.overdue => colorScheme.error,
+      DueTone.today => colorScheme.primary,
+      _ => colorScheme.onSurfaceVariant,
+    };
+  }
+
+  Color _urgencyColor(double urgency, ColorScheme colorScheme) {
+    if (urgency >= 20) return colorScheme.error;
+    if (urgency >= 10) return colorScheme.tertiary;
+    return colorScheme.onSurfaceVariant;
   }
 
   void _showSnack(
@@ -321,10 +359,10 @@ class TaskListItem extends StatelessWidget {
 
     return Container(
       alignment: alignment,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -334,9 +372,11 @@ class TaskListItem extends StatelessWidget {
               text,
               style: TextStyle(color: iconColor, fontWeight: FontWeight.bold),
             ),
-          if (alignment == Alignment.centerRight) const SizedBox(width: 8),
+          if (alignment == Alignment.centerRight)
+            const SizedBox(width: AppSpace.sm),
           Icon(icon, color: iconColor),
-          if (alignment == Alignment.centerLeft) const SizedBox(width: 8),
+          if (alignment == Alignment.centerLeft)
+            const SizedBox(width: AppSpace.sm),
           if (alignment == Alignment.centerLeft)
             Text(
               text,
@@ -345,55 +385,5 @@ class TaskListItem extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static String _formatDate(String dateStr) {
-    try {
-      final date = DateTime.parse(dateStr).toLocal();
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final target = DateTime(date.year, date.month, date.day);
-
-      final hasTime = date.hour != 0 || date.minute != 0;
-      final timeSuffix = hasTime
-          ? ' ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}'
-          : '';
-
-      if (target == today) return 'Today$timeSuffix';
-      if (target == today.add(const Duration(days: 1))) {
-        return 'Tomorrow$timeSuffix';
-      }
-
-      const monthNames = [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ];
-      final month = monthNames[date.month - 1];
-
-      if (date.year == now.year) {
-        return '${date.day} $month$timeSuffix';
-      }
-
-      return '${date.day} $month ${date.year}$timeSuffix';
-    } catch (_) {
-      return dateStr;
-    }
-  }
-
-  Color _urgencyColor(double urgency, ColorScheme colorScheme) {
-    if (urgency >= 20) return colorScheme.error;
-    if (urgency >= 10) return colorScheme.tertiary;
-    if (urgency >= 5) return Colors.amber.shade600;
-    return colorScheme.onSurfaceVariant;
   }
 }
