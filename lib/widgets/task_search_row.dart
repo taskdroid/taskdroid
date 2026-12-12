@@ -8,6 +8,11 @@ import 'package:taskdroid/services/task_query_language.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 
+const _capsuleBorder = OutlineInputBorder(
+  borderRadius: BorderRadius.all(Radius.circular(999)),
+  borderSide: BorderSide.none,
+);
+
 class TaskSearchAndFiltersRow extends StatefulWidget {
   const TaskSearchAndFiltersRow({
     super.key,
@@ -193,15 +198,39 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
         context.watch<AppState?>()?.showTagProjectFilters ?? true;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.lg,
+        0,
+        AppSpace.lg,
+        AppSpace.sm,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
             controller: _searchController,
             onChanged: widget.onSearchChanged,
+            // The capsule is a fixed 44 px. The theme's 16 px vertical
+            // content padding plus the text line doesn't fit in that, which
+            // pushed the text off-centre and, once the query overflowed and
+            // the field scrolled to the caret, scrolled it vertically too and
+            // clipped it. Drop the vertical padding and centre the text.
+            textAlignVertical: TextAlignVertical.center,
             decoration: InputDecoration(
               hintText: 'Search tasks...',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.lg,
+              ),
+              filled: true,
+              fillColor: theme.colorScheme.surfaceContainerHighest,
+              constraints: const BoxConstraints(minHeight: 44, maxHeight: 44),
+              border: _capsuleBorder,
+              enabledBorder: _capsuleBorder,
+              focusedBorder: _capsuleBorder,
+              disabledBorder: _capsuleBorder,
+              errorBorder: _capsuleBorder,
+              focusedErrorBorder: _capsuleBorder,
               prefixIcon: Tooltip(
                 message: 'Search syntax',
                 child: InkWell(
@@ -247,12 +276,19 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
               suffixIcon: _searchController.text.isEmpty
                   ? null
                   : IconButton(
-                      icon: const Icon(Icons.clear),
+                      icon: const Icon(Icons.clear, size: 20),
+                      padding: const EdgeInsets.all(AppSpace.xs),
+                      constraints: const BoxConstraints(),
+                      visualDensity: VisualDensity.compact,
                       onPressed: () {
                         _searchController.clear();
                         widget.onSearchChanged('');
                       },
                     ),
+              suffixIconConstraints: const BoxConstraints(
+                minWidth: 0,
+                minHeight: 0,
+              ),
             ),
           ),
           if (_searchController.text.isNotEmpty) ...[
@@ -267,7 +303,10 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
             const SizedBox(height: 8),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.md,
+                vertical: AppSpace.sm,
+              ),
               decoration: BoxDecoration(
                 color: widget.parsedQuery.hasErrors
                     ? theme.colorScheme.errorContainer
@@ -306,7 +345,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
               ),
             ),
           ],
-          if (showFilterBy) const SizedBox(height: 12),
+          if (showFilterBy) const SizedBox(height: AppSpace.sm),
           if (showFilterBy)
             Wrap(
               spacing: 8,
@@ -531,7 +570,7 @@ class _SearchSyntaxSheet extends StatelessWidget {
       color: theme.colorScheme.onSurfaceVariant,
     );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: AppSpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -541,7 +580,7 @@ class _SearchSyntaxSheet extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpace.sm),
           for (final (code, description) in entries)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -549,7 +588,7 @@ class _SearchSyntaxSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(flex: 2, child: Text(code, style: codeStyle)),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AppSpace.md),
                   Expanded(
                     flex: 3,
                     child: Text(description, style: descriptionStyle),

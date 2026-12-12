@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:taskdroid/services/task_queue_service.dart' show TaskQueueView;
+import 'package:taskdroid/theme/tokens.dart';
 
 class BroadResultsBar extends StatelessWidget {
   const BroadResultsBar({
@@ -20,11 +21,14 @@ class BroadResultsBar extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.lg,
+        vertical: AppSpace.sm,
+      ),
       child: Row(
         children: [
           Icon(Icons.filter_list, size: 18, color: theme.colorScheme.primary),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpace.sm),
           Expanded(
             child: Text(
               'Matching tasks ($resultCount)',
@@ -107,53 +111,55 @@ class QueueViewRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    Widget chip(TaskQueueView view, String label, int count, IconData icon) {
-      final active = selected == view;
-      return ChoiceChip(
-        avatar: Icon(icon, size: 16),
-        label: Text('$label (${_formatCount(count)})'),
-        selected: active,
-        onSelected: (_) => onSelected(view),
-        showCheckmark: false,
-        side: BorderSide(
-          color: active
-              ? Colors.transparent
-              : theme.colorScheme.outline.withValues(alpha: 0.3),
-        ),
-      );
-    }
+    final segments = [
+      (TaskQueueView.ready, 'Ready', readyCount, Icons.task_alt),
+      (TaskQueueView.waiting, 'Waiting', waitingCount, Icons.hourglass_empty),
+      (TaskQueueView.scheduled, 'Scheduled', scheduledCount, Icons.schedule),
+    ];
 
+    // The search button's glyph, not its 48 px touch target, lines up with
+    // the 16 px page gutter, so the right padding is the gutter minus the
+    // target's inset.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.lg,
+        AppSpace.sm,
+        AppSpace.xs,
+        AppSpace.sm,
+      ),
       child: Row(
         children: [
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  chip(
-                    TaskQueueView.ready,
-                    'Ready',
-                    readyCount,
-                    Icons.task_alt,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final showIcons = constraints.maxWidth >= 360;
+                return Container(
+                  padding: const EdgeInsets.all(AppSpace.xs / 2),
+                  decoration: ShapeDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    shape: const StadiumBorder(),
                   ),
-                  const SizedBox(width: 8),
-                  chip(
-                    TaskQueueView.waiting,
-                    'Waiting',
-                    waitingCount,
-                    Icons.hourglass_empty,
+                  child: Row(
+                    children: [
+                      // Each segment's share follows its text, so a long
+                      // label with a big count gets the room it needs
+                      // instead of an equal third.
+                      for (final (view, label, count, icon) in segments)
+                        Expanded(
+                          flex: label.length + _formatCount(count).length + 4,
+                          child: _segment(
+                            context,
+                            view,
+                            label,
+                            count,
+                            icon,
+                            showIcons,
+                          ),
+                        ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  chip(
-                    TaskQueueView.scheduled,
-                    'Scheduled',
-                    scheduledCount,
-                    Icons.schedule,
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ),
           IconButton(
@@ -168,7 +174,7 @@ class QueueViewRow extends StatelessWidget {
                     child: Container(
                       decoration: BoxDecoration(
                         color: theme.colorScheme.primary,
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(AppSpace.xs),
                       ),
                       width: 8,
                       height: 8,
@@ -182,6 +188,72 @@ class QueueViewRow extends StatelessWidget {
             tooltip: 'Toggle query',
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _segment(
+    BuildContext context,
+    TaskQueueView view,
+    String label,
+    int count,
+    IconData icon,
+    bool showIcon,
+  ) {
+    final theme = Theme.of(context);
+    final active = selected == view;
+    final foreground = active
+        ? theme.colorScheme.onSecondaryContainer
+        : theme.colorScheme.onSurfaceVariant;
+    final style = theme.textTheme.labelMedium?.copyWith(
+      color: foreground,
+      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+    );
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onSelected(view),
+      child: AnimatedContainer(
+        duration: AppMotion.of(context, AppMotion.fast),
+        curve: AppMotion.standard,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.xs + AppSpace.xs / 2,
+          vertical: AppSpace.sm,
+        ),
+        decoration: ShapeDecoration(
+          color: active ? theme.colorScheme.secondaryContainer : null,
+          shape: const StadiumBorder(),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (showIcon) ...[
+              Icon(icon, size: 16, color: foreground),
+              const SizedBox(width: AppSpace.xs),
+            ],
+            // The label gives way first; the count is the point of the
+            // segment and never truncates.
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+            ),
+            const SizedBox(width: AppSpace.xs),
+            Text(
+              _formatCount(count),
+              key: ValueKey('queue-count-${view.name}'),
+              maxLines: 1,
+              style: style?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

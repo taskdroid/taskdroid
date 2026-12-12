@@ -9,6 +9,7 @@ import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/views/task_detail.dart';
 import 'package:taskdroid/widgets/common/app_pressable.dart';
+import 'package:taskdroid/widgets/common/fade_slide_in.dart';
 
 class TaskListView extends StatelessWidget {
   const TaskListView({super.key, required this.tasks, required this.onRefresh});
@@ -31,7 +32,11 @@ class TaskListView extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                     vertical: AppSpace.sm / 2,
                   ),
-                  child: TaskListItem(task: tasks[index]),
+                  child: FadeSlideIn(
+                    key: ValueKey(tasks[index].uuid),
+                    index: index,
+                    child: TaskListItem(task: tasks[index]),
+                  ),
                 ),
                 childCount: tasks.length,
               ),

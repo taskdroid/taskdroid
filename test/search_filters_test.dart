@@ -93,4 +93,32 @@ void main() {
     );
     expect(find.text('Search syntax'), findsNothing);
   });
+
+  testWidgets('a long query stays vertically centred in the search capsule', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final appState = AppState();
+
+    await tester.pumpWidget(_host(appState: appState, onSearchChanged: (_) {}));
+    await tester.pumpAndSettle();
+
+    // Long enough to overflow the capsule so the field scrolls to the caret.
+    await tester.enterText(
+      find.byType(TextField),
+      'project:upgradetest and +work report review water plants bff '
+      'description.contains:something-long',
+    );
+    await tester.pumpAndSettle();
+
+    final capsule = tester.getRect(find.byType(TextField));
+    final text = tester.getRect(find.byType(EditableText));
+    expect(capsule.height, 44);
+    // The text line must fit inside the capsule and sit on its centre line.
+    // Before the fix the theme's 16 px vertical padding pushed it 9 px off
+    // centre; allow 2 px for font metrics.
+    expect(text.top, greaterThanOrEqualTo(capsule.top));
+    expect(text.bottom, lessThanOrEqualTo(capsule.bottom));
+    expect((text.center.dy - capsule.center.dy).abs(), lessThanOrEqualTo(2));
+  });
 }
