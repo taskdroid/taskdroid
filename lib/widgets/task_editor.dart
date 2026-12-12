@@ -270,24 +270,18 @@ class _TaskEditorState extends State<TaskEditor> {
       ('H', 'High'),
     ];
 
-    final picked = await showAppSheet<String>(
+    final picked = await showAppOptionSheet<String>(
       context,
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const AppSheetHeader(title: 'Priority'),
-          for (final (code, label) in options)
-            ListTile(
-              leading: const Icon(Icons.flag_outlined),
-              title: Text(label),
-              trailing: _selectedPriority == code
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(context, code),
-            ),
-          const SizedBox(height: AppSpace.lg),
-        ],
-      ),
+      title: 'Priority',
+      options: [
+        for (final (code, label) in options)
+          AppSheetOption(
+            value: code,
+            title: label,
+            icon: Icons.flag_outlined,
+            selected: _selectedPriority == code,
+          ),
+      ],
     );
 
     if (picked != null && mounted) {

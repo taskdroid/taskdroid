@@ -138,46 +138,23 @@ class _Tab extends StatelessWidget {
   Future<void> _showTabMenu(BuildContext context) async {
     final canDelete = taskState.filterTabs.length > 1;
 
-    final action = await showAppSheet<_TabMenuAction>(
+    final action = await showAppOptionSheet<_TabMenuAction>(
       context,
-      builder: (context) {
-        final theme = Theme.of(context);
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const AppSheetHeader(title: 'Tab Options'),
-            ListTile(
-              leading: Icon(
-                Icons.edit_outlined,
-                color: theme.colorScheme.primary,
-              ),
-              title: const Text(
-                'Rename tab',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              onTap: () => Navigator.pop(context, _TabMenuAction.rename),
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline,
-                color: canDelete ? theme.colorScheme.error : null,
-              ),
-              title: Text(
-                canDelete ? 'Delete tab' : 'Cannot delete last tab',
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                  color: canDelete ? theme.colorScheme.error : null,
-                ),
-              ),
-              onTap: canDelete
-                  ? () => Navigator.pop(context, _TabMenuAction.delete)
-                  : null,
-            ),
-            const SizedBox(height: AppSpace.lg),
-          ],
-        );
-      },
+      title: 'Tab Options',
+      options: [
+        const AppSheetOption(
+          value: _TabMenuAction.rename,
+          title: 'Rename tab',
+          icon: Icons.edit_outlined,
+        ),
+        AppSheetOption(
+          value: _TabMenuAction.delete,
+          title: canDelete ? 'Delete tab' : 'Cannot delete last tab',
+          icon: Icons.delete_outline,
+          destructive: canDelete,
+          enabled: canDelete,
+        ),
+      ],
     );
 
     if (!dialogContext.mounted || action == null) return;

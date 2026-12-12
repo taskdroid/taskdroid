@@ -273,29 +273,22 @@ class _CredentialsPageState extends State<CredentialsPage> {
   Future<void> _pickProfile(ProfileState profileState) async {
     const newProfile = '__new__';
 
-    final picked = await showAppSheet<String>(
+    final picked = await showAppOptionSheet<String>(
       context,
-      scrollControlled: true,
-      builder: (sheetContext) => ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.only(bottom: AppSpace.lg),
-        children: [
-          const AppSheetHeader(title: 'Switch profile'),
-          for (final profile in profileState.profiles)
-            ListTile(
-              title: Text(profile.name),
-              trailing: _isEditing && profile.id == _editingProfileId
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(sheetContext, profile.id),
-            ),
-          ListTile(
-            leading: const Icon(Icons.add),
-            title: const Text('New profile'),
-            onTap: () => Navigator.pop(sheetContext, newProfile),
+      title: 'Switch profile',
+      options: [
+        for (final profile in profileState.profiles)
+          AppSheetOption(
+            value: profile.id,
+            title: profile.name,
+            selected: _isEditing && profile.id == _editingProfileId,
           ),
-        ],
-      ),
+        const AppSheetOption(
+          value: newProfile,
+          title: 'New profile',
+          icon: Icons.add,
+        ),
+      ],
     );
 
     if (picked == null || !mounted) return;

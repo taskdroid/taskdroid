@@ -175,27 +175,23 @@ class TaskDetailView extends StatelessWidget {
   }
 
   Future<SeriesScope?> _chooseRecurringEditScope(BuildContext context) {
-    return showAppSheet<SeriesScope>(
+    return showAppOptionSheet<SeriesScope>(
       context,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const AppSheetHeader(title: 'Edit recurring task'),
-          ListTile(
-            leading: const Icon(Icons.event_available_outlined),
-            title: const Text('This instance only'),
-            subtitle: const Text('Change just this occurrence'),
-            onTap: () => Navigator.pop(ctx, SeriesScope.single),
-          ),
-          ListTile(
-            leading: const Icon(Icons.all_inclusive),
-            title: const Text('Entire series'),
-            subtitle: const Text('Update the template and pending instances'),
-            onTap: () => Navigator.pop(ctx, SeriesScope.entire),
-          ),
-          const SizedBox(height: AppSpace.lg),
-        ],
-      ),
+      title: 'Edit recurring task',
+      options: const [
+        AppSheetOption(
+          value: SeriesScope.single,
+          title: 'This instance only',
+          subtitle: 'Change just this occurrence',
+          icon: Icons.event_available_outlined,
+        ),
+        AppSheetOption(
+          value: SeriesScope.entire,
+          title: 'Entire series',
+          subtitle: 'Update the template and pending instances',
+          icon: Icons.all_inclusive,
+        ),
+      ],
     );
   }
 }
@@ -443,30 +439,24 @@ class _DetailActions extends StatelessWidget {
     final taskState = context.read<TaskState>();
 
     if (task.isRecurringTemplate || task.isRecurringInstance) {
-      final scope = await showAppSheet<SeriesScope>(
+      final scope = await showAppOptionSheet<SeriesScope>(
         context,
-        builder: (ctx) {
-          final error = Theme.of(ctx).colorScheme.error;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const AppSheetHeader(title: 'Delete recurring task'),
-              ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: const Text('This task only'),
-                subtitle: const Text('Delete only this single task'),
-                onTap: () => Navigator.pop(ctx, SeriesScope.single),
-              ),
-              ListTile(
-                leading: Icon(Icons.delete_sweep, color: error),
-                title: Text('Entire series', style: TextStyle(color: error)),
-                subtitle: const Text('Delete this task and all its instances'),
-                onTap: () => Navigator.pop(ctx, SeriesScope.entire),
-              ),
-              const SizedBox(height: AppSpace.lg),
-            ],
-          );
-        },
+        title: 'Delete recurring task',
+        options: const [
+          AppSheetOption(
+            value: SeriesScope.single,
+            title: 'This task only',
+            subtitle: 'Delete only this single task',
+            icon: Icons.delete_outline,
+          ),
+          AppSheetOption(
+            value: SeriesScope.entire,
+            title: 'Entire series',
+            subtitle: 'Delete this task and all its instances',
+            icon: Icons.delete_sweep,
+            destructive: true,
+          ),
+        ],
       );
 
       if (scope == null) return;

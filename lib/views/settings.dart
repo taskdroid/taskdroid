@@ -225,21 +225,17 @@ class _SettingsPageState extends State<SettingsPage> {
     required SwipeAction current,
     required void Function(SwipeAction) onPicked,
   }) async {
-    final picked = await showAppSheet<SwipeAction>(
+    final picked = await showAppOptionSheet<SwipeAction>(
       context,
-      builder: (sheetContext) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppSheetHeader(title: title),
-          for (final action in SwipeAction.values)
-            ListTile(
-              title: Text(_getActionName(action)),
-              trailing: action == current ? const Icon(Icons.check) : null,
-              onTap: () => Navigator.pop(sheetContext, action),
-            ),
-          const SizedBox(height: AppSpace.lg),
-        ],
-      ),
+      title: title,
+      options: [
+        for (final action in SwipeAction.values)
+          AppSheetOption(
+            value: action,
+            title: _getActionName(action),
+            selected: action == current,
+          ),
+      ],
     );
 
     if (picked != null) onPicked(picked);
@@ -305,36 +301,24 @@ class _SettingsPageState extends State<SettingsPage> {
     final currentPath = await getGlobalStoragePath();
     if (!context.mounted) return;
 
-    final result = await showAppSheet<String>(
+    final result = await showAppOptionSheet<String>(
       context,
-      builder: (ctx) {
-        return ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: AppSpace.xl),
-          children: [
-            const AppSheetHeader(title: 'Storage location'),
-            for (final location in locations)
-              ListTile(
-                title: Text(location.label),
-                subtitle: Text(
-                  location.path,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: currentPath == location.path
-                    ? const Icon(Icons.check_rounded)
-                    : null,
-                onTap: () => Navigator.pop(ctx, location.path),
-              ),
-            ListTile(
-              leading: const Icon(Icons.folder_open_rounded),
-              title: const Text('Pick a folder from device…'),
-              subtitle: const Text('Browse internal storage'),
-              onTap: () => Navigator.pop(ctx, '__picker__'),
-            ),
-          ],
-        );
-      },
+      title: 'Storage location',
+      options: [
+        for (final location in locations)
+          AppSheetOption(
+            value: location.path,
+            title: location.label,
+            subtitle: location.path,
+            selected: currentPath == location.path,
+          ),
+        const AppSheetOption(
+          value: '__picker__',
+          title: 'Pick a folder from device…',
+          subtitle: 'Browse internal storage',
+          icon: Icons.folder_open_rounded,
+        ),
+      ],
     );
 
     if (!context.mounted || result == null) return;
@@ -585,39 +569,27 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
 
-    final selected = await showAppSheet<_CalendarChoice>(
+    final selected = await showAppOptionSheet<_CalendarChoice>(
       context,
-      builder: (sheetContext) => ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.only(bottom: AppSpace.lg),
-        children: [
-          const AppSheetHeader(title: 'Calendar'),
-          ListTile(
-            leading: const Icon(Icons.auto_awesome_outlined),
-            title: const Text('Default writable calendar'),
-            subtitle: const Text('Use Android primary calendar when possible'),
-            onTap: () =>
-                Navigator.pop(sheetContext, const _CalendarChoice.useDefault()),
+      title: 'Calendar',
+      options: [
+        const AppSheetOption(
+          value: _CalendarChoice.useDefault(),
+          title: 'Default writable calendar',
+          subtitle: 'Use Android primary calendar when possible',
+          icon: Icons.auto_awesome_outlined,
+        ),
+        for (final calendar in calendars)
+          AppSheetOption(
+            value: _CalendarChoice.selected(calendar),
+            title: calendar.name,
+            subtitle: [
+              if (calendar.accountName.isNotEmpty) calendar.accountName,
+              if (calendar.isPrimary) 'Primary',
+            ].join(' • '),
+            selected: profileState.currentProfile?.calendarId == calendar.id,
           ),
-          for (final calendar in calendars)
-            ListTile(
-              title: Text(calendar.name),
-              subtitle: Text(
-                [
-                  if (calendar.accountName.isNotEmpty) calendar.accountName,
-                  if (calendar.isPrimary) 'Primary',
-                ].join(' • '),
-              ),
-              trailing: profileState.currentProfile?.calendarId == calendar.id
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(
-                sheetContext,
-                _CalendarChoice.selected(calendar),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
 
     if (selected == null || !context.mounted) return;
@@ -632,28 +604,22 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _chooseCalendarReminder(BuildContext context) async {
     final profileState = context.read<ProfileState>();
     final current = profileState.currentProfile?.calendarReminderMinutes;
-    final selected = await showAppSheet<int>(
+    final selected = await showAppOptionSheet<int>(
       context,
-      // A list, not a Column: seven options can outgrow the default sheet
-      // height on short screens, so it has to be able to scroll.
-      builder: (sheetContext) => ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.only(bottom: AppSpace.lg),
-        children: [
-          const AppSheetHeader(title: 'Calendar reminder'),
-          ListTile(
-            title: const Text('No reminder'),
-            trailing: current == null ? const Icon(Icons.check) : null,
-            onTap: () => Navigator.pop(sheetContext, -1),
+      title: 'Calendar reminder',
+      options: [
+        AppSheetOption(
+          value: -1,
+          title: 'No reminder',
+          selected: current == null,
+        ),
+        for (final minutes in const [0, 5, 10, 15, 30, 60])
+          AppSheetOption(
+            value: minutes,
+            title: _formatReminder(minutes),
+            selected: current == minutes,
           ),
-          for (final minutes in const [0, 5, 10, 15, 30, 60])
-            ListTile(
-              title: Text(_formatReminder(minutes)),
-              trailing: current == minutes ? const Icon(Icons.check) : null,
-              onTap: () => Navigator.pop(sheetContext, minutes),
-            ),
-        ],
-      ),
+      ],
     );
 
     if (selected == null || !context.mounted) return;
@@ -860,4 +826,3 @@ class RecurrenceLimitSheet extends StatelessWidget {
     );
   }
 }
-
