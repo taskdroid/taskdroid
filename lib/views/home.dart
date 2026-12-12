@@ -17,6 +17,7 @@ import 'package:taskdroid/widgets/context_switcher_sheet.dart';
 import 'package:taskdroid/widgets/filter_picker_sheet.dart';
 import 'package:taskdroid/widgets/filter_tabs.dart';
 import 'package:taskdroid/widgets/queue_view_row.dart';
+import 'package:taskdroid/widgets/sync_result_snackbar.dart';
 import 'package:taskdroid/widgets/task_editor.dart';
 import 'package:taskdroid/widgets/task_list.dart';
 import 'package:taskdroid/widgets/task_search_row.dart';
@@ -115,29 +116,7 @@ class _HomePageState extends State<HomePage>
 
     taskState.sync(profile).then((error) {
       if (!context.mounted) return;
-      final theme = Theme.of(context);
-      if (error != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Auto-sync failed: $error',
-              style: TextStyle(color: theme.colorScheme.onError),
-            ),
-            backgroundColor: theme.colorScheme.error,
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Auto-synced successfully',
-              style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
-            ),
-            backgroundColor: theme.colorScheme.primaryContainer,
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
+      showSyncResultSnackBar(context, error, automatic: true);
     });
   }
 
@@ -357,23 +336,7 @@ class _HomePageState extends State<HomePage>
                 : () async {
                     final error = await taskState.sync(currentProfile!);
                     if (!context.mounted) return;
-                    final theme = Theme.of(context);
-                    final isError = error != null;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          error ?? 'Sync complete',
-                          style: TextStyle(
-                            color: isError
-                                ? theme.colorScheme.onError
-                                : theme.colorScheme.onPrimaryContainer,
-                          ),
-                        ),
-                        backgroundColor: isError
-                            ? theme.colorScheme.error
-                            : theme.colorScheme.primaryContainer,
-                      ),
-                    );
+                    showSyncResultSnackBar(context, error);
                   },
             icon: RotationTransition(
               turns: _syncAnimController,
