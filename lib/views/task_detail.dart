@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:taskdroid/models/task_dates.dart';
+import 'package:taskdroid/models/task_update.dart';
 import 'package:taskdroid/models/task_virtual_flags.dart';
 import 'package:taskdroid/providers/profile_state.dart';
 import 'package:taskdroid/providers/task_state.dart';
@@ -13,6 +15,8 @@ import 'package:taskdroid/widgets/task_editor.dart';
 
 enum SeriesScope { single, entire }
 
+/// Route entry point: resolves the task and the calendar flag, then shows
+/// [TaskDetailView] or a not-found state.
 class TaskDetailPage extends StatelessWidget {
   final String taskUuid;
 
@@ -24,7 +28,12 @@ class TaskDetailPage extends StatelessWidget {
       builder: (context, taskState, _) {
         final task = taskState.findTaskByUuid(taskUuid);
         if (task != null) {
-          return _TaskDetailContent(task: task);
+          final profileState = context.watch<ProfileState>();
+          return TaskDetailView(
+            task: task,
+            isCalendarSyncEnabled:
+                profileState.currentProfile?.calendarSync ?? false,
+          );
         } else {
           final theme = Theme.of(context);
           final colorScheme = theme.colorScheme;
@@ -143,21 +152,20 @@ class _AddNoteDialogState extends State<_AddNoteDialog> {
   }
 }
 
-class _TaskDetailContent extends StatelessWidget {
+/// The task detail screen for a resolved [task]. Needs a [TaskState] above it
+/// for its actions, but not a [ProfileState].
+class TaskDetailView extends StatelessWidget {
   final TaskView task;
+  final bool isCalendarSyncEnabled;
 
-  const _TaskDetailContent({required this.task});
+  const TaskDetailView({
+    super.key,
+    required this.task,
+    required this.isCalendarSyncEnabled,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isStarted = task.isActive;
-
-    final profileState = context.watch<ProfileState>();
-    final isCalendarSyncEnabled =
-        profileState.currentProfile?.calendarSync ?? false;
-
     String duration = '60';
     try {
       final u = task.udas.firstWhere((x) => x.key == 'duration');
@@ -184,10 +192,10 @@ class _TaskDetailContent extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildHeaderCard(context, colorScheme, isStarted),
+            _DetailHeader(task: task),
             const SizedBox(height: 16),
 
-            _buildActionRow(context, colorScheme, isStarted),
+            _DetailActions(task: task),
             const SizedBox(height: 24),
 
             _CalendarSyncStatus(
@@ -197,42 +205,109 @@ class _TaskDetailContent extends StatelessWidget {
             ),
 
             const AppSectionHeader('Dates & Timeline'),
-            _buildDatesCard(context, colorScheme),
+            _DatesSection(task: task),
             const SizedBox(height: 24),
 
             const AppSectionHeader('Properties & Relations'),
-            _buildRelationsCard(context, colorScheme),
+            _PropertiesSection(task: task),
             const SizedBox(height: 24),
 
             if (task.udas.isNotEmpty) ...[
-              _buildUdaTile(context, colorScheme),
+              _UdaSection(task: task),
               const SizedBox(height: 24),
             ],
 
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const AppSectionHeader('Notes', bottomPadding: 0),
-                TextButton.icon(
-                  onPressed: () => _showAddNoteDialog(context),
-                  icon: const Icon(Icons.add_comment_outlined, size: 18),
-                  label: const Text('Add Note'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _buildAnnotationsList(context, colorScheme),
+            _NotesSection(task: task),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildHeaderCard(
-    BuildContext context,
-    ColorScheme colorScheme,
-    bool isStarted,
-  ) {
+  Future<void> _showEditDialog(BuildContext context) async {
+    final taskState = Provider.of<TaskState>(context, listen: false);
+    var editTarget = task;
+    var mode = TaskEditorMode.normal;
+    var updateSeries = false;
+
+    if (task.isRecurringTemplate) {
+      mode = TaskEditorMode.series;
+      updateSeries = true;
+    } else if (task.isRecurringInstance) {
+      final scope = await _chooseRecurringEditScope(context);
+      if (scope == null || !context.mounted) return;
+      updateSeries = scope == SeriesScope.entire;
+      mode = updateSeries ? TaskEditorMode.series : TaskEditorMode.instance;
+
+      if (updateSeries) {
+        final parentUuid = task.parentUuid;
+        if (parentUuid == null) return;
+        final parent = await taskState.getTaskByUuid(parentUuid);
+        if (!context.mounted) return;
+        if (parent == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Recurring series template not found'),
+            ),
+          );
+          return;
+        }
+        editTarget = parent;
+      }
+    }
+
+    final result = await showTaskEditorSheet(
+      context,
+      originalTask: editTarget,
+      mode: mode,
+    );
+
+    if (result != null && context.mounted) {
+      final updateParams = updateParamsFromEditor(editTarget, result);
+      final error = updateSeries
+          ? await taskState.updateTaskSeries(task.uuid, updateParams)
+          : await taskState.updateTask(editTarget.uuid, updateParams);
+      if (error != null && context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error)));
+      }
+    }
+  }
+
+  Future<SeriesScope?> _chooseRecurringEditScope(BuildContext context) {
+    return showAppSheet<SeriesScope>(
+      context,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.event_available_outlined),
+            title: const Text('This instance only'),
+            subtitle: const Text('Change just this occurrence'),
+            onTap: () => Navigator.pop(ctx, SeriesScope.single),
+          ),
+          ListTile(
+            leading: const Icon(Icons.all_inclusive),
+            title: const Text('Entire series'),
+            subtitle: const Text('Update the template and pending instances'),
+            onTap: () => Navigator.pop(ctx, SeriesScope.entire),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailHeader extends StatelessWidget {
+  final TaskView task;
+
+  const _DetailHeader({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isStarted = task.isActive;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -301,12 +376,18 @@ class _TaskDetailContent extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildActionRow(
-    BuildContext context,
-    ColorScheme colorScheme,
-    bool isStarted,
-  ) {
+class _DetailActions extends StatelessWidget {
+  final TaskView task;
+
+  const _DetailActions({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isStarted = task.isActive;
+
     return Row(
       children: [
         Expanded(
@@ -383,7 +464,193 @@ class _TaskDetailContent extends StatelessWidget {
     );
   }
 
-  Widget _buildDatesCard(BuildContext context, ColorScheme colorScheme) {
+  Future<void> _toggleStart(BuildContext context) async {
+    final taskState = context.read<TaskState>();
+
+    final error = await taskState.updateTask(
+      task.uuid,
+      emptyUpdateParams(start: !task.isActive),
+    );
+
+    if (error != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _markDone(BuildContext context) async {
+    final taskState = context.read<TaskState>();
+    if (task.isRecurringTemplate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Recurring series templates cannot be completed. Delete the series or set Repeat Until instead.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final error = await taskState.markTaskDoneSingle(task.uuid);
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(error ?? 'Task completed'),
+        behavior: SnackBarBehavior.floating,
+        action: error == null
+            ? SnackBarAction(label: 'Undo', onPressed: () => taskState.undo())
+            : null,
+      ),
+    );
+
+    if (error == null) Navigator.of(context).pop();
+  }
+
+  Future<void> _deleteTask(BuildContext context) async {
+    final taskState = context.read<TaskState>();
+
+    if (task.isRecurringTemplate || task.isRecurringInstance) {
+      final scope = await showAppSheet<SeriesScope>(
+        context,
+        builder: (ctx) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('This task only'),
+              subtitle: const Text('Delete only this single task'),
+              onTap: () => Navigator.pop(ctx, SeriesScope.single),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_sweep),
+              title: const Text('Entire series'),
+              subtitle: const Text('Delete this task and all its instances'),
+              onTap: () => Navigator.pop(ctx, SeriesScope.entire),
+            ),
+          ],
+        ),
+      );
+
+      if (scope == null) return;
+      if (scope == SeriesScope.entire) {
+        final error = await taskState.deleteTaskSeries(task.uuid);
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error ?? 'Series deleted'),
+            behavior: SnackBarBehavior.floating,
+            action: error == null
+                ? SnackBarAction(
+                    label: 'Undo',
+                    onPressed: () => taskState.undo(),
+                  )
+                : null,
+          ),
+        );
+        if (error == null && context.mounted) Navigator.of(context).pop();
+        return;
+      }
+    }
+
+    final error = await taskState.deleteTaskSingle(task.uuid);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(error ?? 'Task deleted'),
+        behavior: SnackBarBehavior.floating,
+        action: error == null
+            ? SnackBarAction(label: 'Undo', onPressed: () => taskState.undo())
+            : null,
+      ),
+    );
+    if (error == null && context.mounted) Navigator.of(context).pop();
+  }
+}
+
+/// The bordered card the dates and properties sections share.
+Widget _detailCard(ColorScheme colorScheme, List<Widget> rows) {
+  return Container(
+    decoration: BoxDecoration(
+      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: colorScheme.outline.withValues(alpha: 0.1)),
+    ),
+    child: Column(
+      children: rows.asMap().entries.map((entry) {
+        final isLast = entry.key == rows.length - 1;
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: entry.value,
+            ),
+            if (!isLast)
+              Divider(
+                height: 1,
+                indent: 48,
+                color: colorScheme.outline.withValues(alpha: 0.1),
+              ),
+          ],
+        );
+      }).toList(),
+    ),
+  );
+}
+
+Widget _buildDetailRow(
+  BuildContext context,
+  IconData icon,
+  String label,
+  String? value,
+  Color iconColor, {
+  Widget? customTrailing,
+}) {
+  final theme = Theme.of(context);
+  return Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 20, color: iconColor),
+      const SizedBox(width: 16),
+      Text(
+        label,
+        style: TextStyle(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      const SizedBox(width: 16),
+      Expanded(
+        child: Align(
+          alignment: Alignment.centerRight,
+          child:
+              customTrailing ??
+              Text(
+                value ?? '',
+                style: TextStyle(
+                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w500,
+                ),
+                textAlign: TextAlign.right,
+              ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _DatesSection extends StatelessWidget {
+  final TaskView task;
+
+  const _DatesSection({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final rows = <Widget>[];
 
     if (task.due != null) {
@@ -392,7 +659,7 @@ class _TaskDetailContent extends StatelessWidget {
           context,
           Icons.event,
           'Due',
-          _formatDate(task.due!),
+          formatTaskDateTime(task.due!),
           colorScheme.error,
         ),
       );
@@ -403,7 +670,7 @@ class _TaskDetailContent extends StatelessWidget {
           context,
           Icons.hourglass_empty,
           'Wait',
-          _formatDate(task.wait!),
+          formatTaskDateTime(task.wait!),
           colorScheme.primary,
         ),
       );
@@ -414,7 +681,7 @@ class _TaskDetailContent extends StatelessWidget {
           context,
           Icons.schedule,
           'Scheduled',
-          _formatDate(task.scheduled!),
+          formatTaskDateTime(task.scheduled!),
           colorScheme.secondary,
         ),
       );
@@ -425,7 +692,7 @@ class _TaskDetailContent extends StatelessWidget {
           context,
           Icons.event_busy,
           'Until',
-          _formatDate(task.until!),
+          formatTaskDateTime(task.until!),
           colorScheme.tertiary,
         ),
       );
@@ -436,7 +703,7 @@ class _TaskDetailContent extends StatelessWidget {
           context,
           Icons.play_arrow,
           'Started',
-          _formatDate(task.start!),
+          formatTaskDateTime(task.start!),
           Colors.amber.shade600,
         ),
       );
@@ -447,7 +714,7 @@ class _TaskDetailContent extends StatelessWidget {
         context,
         Icons.add_circle_outline,
         'Created',
-        _formatDate(task.entry),
+        formatTaskDateTime(task.entry),
         colorScheme.onSurfaceVariant,
       ),
     );
@@ -456,43 +723,23 @@ class _TaskDetailContent extends StatelessWidget {
         context,
         Icons.edit_note,
         'Modified',
-        _formatDate(task.modified),
+        formatTaskDateTime(task.modified),
         colorScheme.onSurfaceVariant,
       ),
     );
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.1)),
-      ),
-      child: Column(
-        children: rows.asMap().entries.map((entry) {
-          final isLast = entry.key == rows.length - 1;
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: entry.value,
-              ),
-              if (!isLast)
-                Divider(
-                  height: 1,
-                  indent: 48,
-                  color: colorScheme.outline.withValues(alpha: 0.1),
-                ),
-            ],
-          );
-        }).toList(),
-      ),
-    );
+    return _detailCard(colorScheme, rows);
   }
+}
 
-  Widget _buildRelationsCard(BuildContext context, ColorScheme colorScheme) {
+class _PropertiesSection extends StatelessWidget {
+  final TaskView task;
+
+  const _PropertiesSection({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final rows = <Widget>[];
     final tags = userTags(task.tags);
 
@@ -596,76 +843,7 @@ class _TaskDetailContent extends StatelessWidget {
       ),
     );
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.1)),
-      ),
-      child: Column(
-        children: rows.asMap().entries.map((entry) {
-          final isLast = entry.key == rows.length - 1;
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: entry.value,
-              ),
-              if (!isLast)
-                Divider(
-                  height: 1,
-                  indent: 48,
-                  color: colorScheme.outline.withValues(alpha: 0.1),
-                ),
-            ],
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildDetailRow(
-    BuildContext context,
-    IconData icon,
-    String label,
-    String? value,
-    Color iconColor, {
-    Widget? customTrailing,
-  }) {
-    final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 20, color: iconColor),
-        const SizedBox(width: 16),
-        Text(
-          label,
-          style: TextStyle(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child:
-                customTrailing ??
-                Text(
-                  value ?? '',
-                  style: TextStyle(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  textAlign: TextAlign.right,
-                ),
-          ),
-        ),
-      ],
-    );
+    return _detailCard(colorScheme, rows);
   }
 
   Widget _buildDependencyLink(
@@ -711,8 +889,17 @@ class _TaskDetailContent extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildUdaTile(BuildContext context, ColorScheme colorScheme) {
+class _UdaSection extends StatelessWidget {
+  final TaskView task;
+
+  const _UdaSection({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Container(
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
@@ -776,6 +963,36 @@ class _TaskDetailContent extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _NotesSection extends StatelessWidget {
+  final TaskView task;
+
+  const _NotesSection({required this.task});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const AppSectionHeader('Notes', bottomPadding: 0),
+            TextButton.icon(
+              onPressed: () => _showAddNoteDialog(context),
+              icon: const Icon(Icons.add_comment_outlined, size: 18),
+              label: const Text('Add Note'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _buildAnnotationsList(context, colorScheme),
+      ],
     );
   }
 
@@ -848,7 +1065,7 @@ class _TaskDetailContent extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    _formatDate(note.entry),
+                    formatTaskDateTime(note.entry),
                     style: TextStyle(
                       fontSize: 11,
                       color: colorScheme.onSurfaceVariant.withValues(
@@ -870,90 +1087,12 @@ class _TaskDetailContent extends StatelessWidget {
 
     final error = await taskState.updateTask(
       task.uuid,
-      UpdateTaskParams(
-        removeAnnotations: [entryDate],
-        addAnnotation: null,
-        start: null,
-        addTags: [],
-        removeTags: [],
-        addDepends: [],
-        removeDepends: [],
-        setUdas: [],
-        description: null,
-        status: null,
-        project: null,
-        priority: null,
-        due: null,
-        wait: null,
-        scheduled: null,
-        recurrence: null,
-        until: null,
-      ),
+      emptyUpdateParams(removeAnnotations: [entryDate]),
     );
 
     if (error != null && context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error)));
-    }
-  }
-
-  String _formatDate(String dateStr) {
-    try {
-      final date = DateTime.parse(dateStr).toLocal();
-      final monthNames = [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ];
-      final m = monthNames[date.month - 1];
-      return "${date.day} $m ${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}";
-    } catch (_) {
-      return dateStr;
-    }
-  }
-
-  Future<void> _toggleStart(BuildContext context) async {
-    final taskState = context.read<TaskState>();
-    final isStarted = task.isActive;
-    final targetState = !isStarted;
-
-    final error = await taskState.updateTask(
-      task.uuid,
-      UpdateTaskParams(
-        start: targetState,
-        addTags: [],
-        removeTags: [],
-        addDepends: [],
-        removeDepends: [],
-        setUdas: [],
-        description: null,
-        status: null,
-        project: null,
-        priority: null,
-        due: null,
-        wait: null,
-        scheduled: null,
-        recurrence: null,
-        until: null,
-        addAnnotation: null,
-        removeAnnotations: [],
-      ),
-    );
-
-    if (error != null && context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
     }
   }
 
@@ -969,271 +1108,14 @@ class _TaskDetailContent extends StatelessWidget {
         Duration.zero,
         () => taskState.updateTask(
           task.uuid,
-          UpdateTaskParams(
-            addAnnotation: result,
-            removeAnnotations: [],
-            start: null,
-            addTags: [],
-            removeTags: [],
-            addDepends: [],
-            removeDepends: [],
-            setUdas: [],
-            description: null,
-            status: null,
-            project: null,
-            priority: null,
-            due: null,
-            wait: null,
-            scheduled: null,
-            recurrence: null,
-            until: null,
-          ),
+          emptyUpdateParams(addAnnotation: result),
         ),
       );
       if (error != null && context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error)));
       }
     }
-  }
-
-  Future<void> _markDone(BuildContext context) async {
-    final taskState = context.read<TaskState>();
-    if (task.isRecurringTemplate) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Recurring series templates cannot be completed. Delete the series or set Repeat Until instead.',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final error = await taskState.markTaskDoneSingle(task.uuid);
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error ?? 'Task completed'),
-        behavior: SnackBarBehavior.floating,
-        action: error == null
-            ? SnackBarAction(label: 'Undo', onPressed: () => taskState.undo())
-            : null,
-      ),
-    );
-
-    if (error == null) Navigator.of(context).pop();
-  }
-
-  Future<void> _deleteTask(BuildContext context) async {
-    final taskState = context.read<TaskState>();
-
-    if (task.isRecurringTemplate || task.isRecurringInstance) {
-      final scope = await showAppSheet<SeriesScope>(
-        context,
-        builder: (ctx) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.delete_outline),
-              title: const Text('This task only'),
-              subtitle: const Text('Delete only this single task'),
-              onTap: () => Navigator.pop(ctx, SeriesScope.single),
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete_sweep),
-              title: const Text('Entire series'),
-              subtitle: const Text('Delete this task and all its instances'),
-              onTap: () => Navigator.pop(ctx, SeriesScope.entire),
-            ),
-          ],
-        ),
-      );
-
-      if (scope == null) return;
-      if (scope == SeriesScope.entire) {
-        final error = await taskState.deleteTaskSeries(task.uuid);
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error ?? 'Series deleted'),
-            behavior: SnackBarBehavior.floating,
-            action: error == null
-                ? SnackBarAction(
-                    label: 'Undo',
-                    onPressed: () => taskState.undo(),
-                  )
-                : null,
-          ),
-        );
-        if (error == null && context.mounted) Navigator.of(context).pop();
-        return;
-      }
-    }
-
-    final error = await taskState.deleteTaskSingle(task.uuid);
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error ?? 'Task deleted'),
-        behavior: SnackBarBehavior.floating,
-        action: error == null
-            ? SnackBarAction(label: 'Undo', onPressed: () => taskState.undo())
-            : null,
-      ),
-    );
-    if (error == null && context.mounted) Navigator.of(context).pop();
-  }
-
-  Future<void> _showEditDialog(BuildContext context) async {
-    final taskState = Provider.of<TaskState>(context, listen: false);
-    var editTarget = task;
-    var mode = TaskEditorMode.normal;
-    var updateSeries = false;
-
-    if (task.isRecurringTemplate) {
-      mode = TaskEditorMode.series;
-      updateSeries = true;
-    } else if (task.isRecurringInstance) {
-      final scope = await _chooseRecurringEditScope(context);
-      if (scope == null || !context.mounted) return;
-      updateSeries = scope == SeriesScope.entire;
-      mode = updateSeries ? TaskEditorMode.series : TaskEditorMode.instance;
-
-      if (updateSeries) {
-        final parentUuid = task.parentUuid;
-        if (parentUuid == null) return;
-        final parent = await taskState.getTaskByUuid(parentUuid);
-        if (!context.mounted) return;
-        if (parent == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Recurring series template not found'),
-            ),
-          );
-          return;
-        }
-        editTarget = parent;
-      }
-    }
-
-    final result = await showTaskEditorSheet(
-      context,
-      originalTask: editTarget,
-      mode: mode,
-    );
-
-    if (result != null && context.mounted) {
-      final updateParams = _createUpdateParams(editTarget, result);
-      final error = updateSeries
-          ? await taskState.updateTaskSeries(task.uuid, updateParams)
-          : await taskState.updateTask(editTarget.uuid, updateParams);
-      if (error != null && context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error)));
-      }
-    }
-  }
-
-  Future<SeriesScope?> _chooseRecurringEditScope(BuildContext context) {
-    return showAppSheet<SeriesScope>(
-      context,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.event_available_outlined),
-            title: const Text('This instance only'),
-            subtitle: const Text('Change just this occurrence'),
-            onTap: () => Navigator.pop(ctx, SeriesScope.single),
-          ),
-          ListTile(
-            leading: const Icon(Icons.all_inclusive),
-            title: const Text('Entire series'),
-            subtitle: const Text('Update the template and pending instances'),
-            onTap: () => Navigator.pop(ctx, SeriesScope.entire),
-          ),
-        ],
-      ),
-    );
-  }
-
-  UpdateTaskParams _createUpdateParams(
-    TaskView original,
-    TaskEditorResult newResult,
-  ) {
-    final oldTags = Set<String>.from(userTags(original.tags));
-    final newTags = Set<String>.from(newResult.tags);
-    final addTags = newTags.difference(oldTags).toList();
-    final removeTags = oldTags.difference(newTags).toList();
-
-    String? resolveDate(String? oldIso, DateTime? newDate) {
-      final newIso = newDate?.toUtc().toIso8601String();
-      if (oldIso == newIso) return null;
-      if (newDate == null) return "";
-      return newIso;
-    }
-
-    final oldDeps = Set<String>.from(original.depends);
-    final newDeps = Set<String>.from(newResult.dependencies);
-    final addDeps = newDeps.difference(oldDeps).toList();
-    final removeDeps = oldDeps.difference(newDeps).toList();
-
-    final oldUdaMap = {
-      for (var u in original.udas)
-        if (u.key != 'recur' && u.key != 'until') u.key: u.value,
-    };
-    final newUdaMap = {for (var u in newResult.udas) u.key: u.value};
-
-    final udasToSend = <UdaPair>[];
-
-    newUdaMap.forEach((key, val) {
-      if (!oldUdaMap.containsKey(key) || oldUdaMap[key] != val) {
-        udasToSend.add(UdaPair(key: key, value: val));
-      }
-    });
-
-    oldUdaMap.forEach((key, val) {
-      if (!newUdaMap.containsKey(key)) {
-        udasToSend.add(UdaPair(key: key, value: ""));
-      }
-    });
-
-    final newDesc = newResult.description;
-    final newProj = newResult.project ?? '';
-    final newPrio = newResult.priority ?? 'X';
-    final newRecurrence = (newResult.recurrence ?? '').trim();
-
-    return UpdateTaskParams(
-      description: newDesc != original.description ? newDesc : null,
-      status: null,
-      project: newProj != (original.project ?? '') ? newProj : null,
-      priority: newPrio != (original.priority ?? '')
-          ? (newPrio == 'X' ? '' : newPrio)
-          : null,
-      due: resolveDate(original.due, newResult.due),
-      wait: resolveDate(original.wait, newResult.wait),
-      scheduled: resolveDate(original.scheduled, newResult.scheduled),
-      until: resolveDate(original.until, newResult.until),
-      recurrence: newRecurrence != (original.recurrence ?? '')
-          ? newRecurrence
-          : null,
-      addTags: addTags,
-      removeTags: removeTags,
-      addDepends: addDeps,
-      removeDepends: removeDeps,
-      setUdas: udasToSend,
-      addAnnotation: null,
-      removeAnnotations: [],
-      start: null,
-    );
   }
 }
 

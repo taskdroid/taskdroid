@@ -16,10 +16,7 @@ void main() {
 
     test('the current year is omitted, other years are kept', () {
       expect(formatTaskDate('2026-12-01T00:00:00', now: now), '1 Dec');
-      expect(
-        formatTaskDate('2025-03-04T00:00:00', now: now),
-        '4 Mar 2025',
-      );
+      expect(formatTaskDate('2025-03-04T00:00:00', now: now), '4 Mar 2025');
     });
 
     test('unparseable input is returned as-is', () {
@@ -35,16 +32,22 @@ void main() {
     });
 
     test('compares local calendar days, not timestamps', () {
-      expect(
-        dueToneFor('2026-11-16T23:59:00', now: now),
-        DueTone.overdue,
-      );
+      expect(dueToneFor('2026-11-16T23:59:00', now: now), DueTone.overdue);
       expect(dueToneFor('2026-11-17T00:01:00', now: now), DueTone.today);
       expect(dueToneFor('2026-11-17T23:59:00', now: now), DueTone.today);
-      expect(
-        dueToneFor('2026-11-18T00:00:00', now: now),
-        DueTone.upcoming,
-      );
+      expect(dueToneFor('2026-11-18T00:00:00', now: now), DueTone.upcoming);
+    });
+  });
+
+  group('formatTaskDateTime', () {
+    test('always shows the year and time', () {
+      // Built from a local DateTime so the expectation is timezone-proof.
+      final iso = DateTime(2026, 11, 17, 9, 5).toIso8601String();
+      expect(formatTaskDateTime(iso), '17 Nov 2026 09:05');
+    });
+
+    test('unparseable input is returned as-is', () {
+      expect(formatTaskDateTime('garbage'), 'garbage');
     });
   });
 }

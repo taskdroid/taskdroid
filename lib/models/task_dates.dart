@@ -1,6 +1,21 @@
-/// Date formatting and due-date tone for the task list. Pure helpers so tests
-/// can pin [now] instead of depending on the wall clock.
+/// Date formatting and due-date tone for the task list and task detail. Pure
+/// helpers so tests can pin [now] instead of depending on the wall clock.
 library;
+
+const _monthNames = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 /// How a due date reads in the task list.
 enum DueTone { none, overdue, today, upcoming }
@@ -24,27 +39,26 @@ String formatTaskDate(String iso, {DateTime? now}) {
       return 'Tomorrow$timeSuffix';
     }
 
-    const monthNames = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final month = monthNames[date.month - 1];
+    final month = _monthNames[date.month - 1];
 
     if (date.year == current.year) {
       return '${date.day} $month$timeSuffix';
     }
 
     return '${date.day} $month ${date.year}$timeSuffix';
+  } catch (_) {
+    return iso;
+  }
+}
+
+/// Formats an ISO-8601 date in full for the task detail screen:
+/// `17 Nov 2026 09:05`, always with the year and time. Unparseable input is
+/// returned as-is.
+String formatTaskDateTime(String iso) {
+  try {
+    final date = DateTime.parse(iso).toLocal();
+    final m = _monthNames[date.month - 1];
+    return "${date.day} $m ${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}";
   } catch (_) {
     return iso;
   }
