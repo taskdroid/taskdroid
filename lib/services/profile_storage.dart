@@ -37,6 +37,22 @@ String sanitizeProfileName(String name) {
   return s.trim();
 }
 
+/// Whether [name] would share a storage folder with one of [profiles].
+///
+/// Two names collide when they sanitise to the same folder name, even if the
+/// names themselves differ. The profile with id [exceptId] (the one being
+/// edited) is ignored.
+bool profileNameCollides(
+  String name,
+  Iterable<Profile> profiles, {
+  String? exceptId,
+}) {
+  final sanitized = sanitizeProfileName(name);
+  return profiles.any(
+    (p) => p.id != exceptId && sanitizeProfileName(p.name) == sanitized,
+  );
+}
+
 Future<Directory> resolveProfileStorageDir(Profile profile) async {
   final basePath = await getGlobalStoragePath();
   final dirName = sanitizeProfileName(profile.name);

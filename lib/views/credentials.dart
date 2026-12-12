@@ -152,12 +152,13 @@ class _CredentialsPageState extends State<CredentialsPage> {
     final trimmed = _nameController.text.trim();
     if (trimmed.isEmpty) return null;
 
-    final sanitized = sanitizeProfileName(trimmed);
-    for (final profile in profileState.profiles) {
-      if (_isEditing && profile.id == _editingProfileId) continue;
-      if (sanitizeProfileName(profile.name) == sanitized) {
-        return 'Profile name conflicts with an existing folder name';
-      }
+    final collides = profileNameCollides(
+      trimmed,
+      profileState.profiles,
+      exceptId: _isEditing ? _editingProfileId : null,
+    );
+    if (collides) {
+      return 'Profile name conflicts with an existing folder name';
     }
     return null;
   }

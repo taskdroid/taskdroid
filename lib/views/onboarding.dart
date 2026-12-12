@@ -4,8 +4,13 @@ import 'package:taskdroid/models/profile.dart';
 import 'package:taskdroid/providers/app_state.dart';
 import 'package:taskdroid/providers/profile_state.dart';
 import 'package:taskdroid/services/calendar_service.dart';
-import 'package:taskdroid/src/rust/api.dart';
+import 'package:taskdroid/services/profile_storage.dart';
+import 'package:taskdroid/src/rust/api.dart' hide ServerTestResult;
 import 'package:taskdroid/theme/tokens.dart';
+import 'package:taskdroid/widgets/common/app_list_row.dart';
+import 'package:taskdroid/widgets/common/app_pressable.dart';
+import 'package:taskdroid/widgets/common/app_section_card.dart';
+import 'package:taskdroid/widgets/server_test_result.dart';
 import 'package:uuid/uuid.dart';
 
 class OnboardingPage extends StatefulWidget {
@@ -68,8 +73,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
     }
     if (_currentStep < _totalSteps - 1) {
       _pageController.nextPage(
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.fastOutSlowIn,
+        duration: AppMotion.of(context, AppMotion.slow),
+        curve: AppMotion.standard,
       );
     }
   }
@@ -77,8 +82,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   void _prevPage() {
     if (_currentStep > 0) {
       _pageController.previousPage(
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.fastOutSlowIn,
+        duration: AppMotion.of(context, AppMotion.slow),
+        curve: AppMotion.standard,
       );
     }
   }
@@ -92,8 +97,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
     if (name.isEmpty) {
       _pageController.animateToPage(
         0,
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.fastOutSlowIn,
+        duration: AppMotion.of(context, AppMotion.slow),
+        curve: AppMotion.standard,
       );
       return;
     }
@@ -103,7 +108,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Please fix the validation errors above'),
-            backgroundColor: Colors.red,
           ),
         );
         return;
@@ -173,18 +177,18 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
     return Column(
       children: [
-        const SizedBox(height: 24),
+        const SizedBox(height: AppSpace.xl),
         Expanded(
           child: PageView(
             controller: _pageController,
             physics: const NeverScrollableScrollPhysics(),
             onPageChanged: (index) => setState(() => _currentStep = index),
             children: [
-              _buildNameStep(theme),
+              _buildNameStep(),
               _buildWelcomeStep(theme),
               _buildThemeStep(theme),
-              _buildCalendarStep(theme),
-              _buildSyncStep(theme),
+              _buildCalendarStep(),
+              _buildSyncStep(),
             ],
           ),
         ),
@@ -193,138 +197,85 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
-  Widget _buildNameStep(ThemeData theme) {
-    return Center(
-      child: SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Form(
-          key: _nameFormKey,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer.withValues(
-                    alpha: 0.5,
-                  ),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.person_outline,
-                  size: 64,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 32),
-              Text(
-                "What should we call you?",
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.5,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                "This will be the name for your local profile. You can add more profiles later.",
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 48),
-              TextFormField(
-                controller: _nameController,
-                autofocus: true,
-                textInputAction: TextInputAction.next,
-                onFieldSubmitted: (_) => _nextPage(),
-                decoration: const InputDecoration(
-                  labelText: 'Profile Name',
-                  hintText: 'e.g., Work, Personal',
-                  prefixIcon: Icon(Icons.badge_outlined),
-                ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Please enter a profile name';
-                  }
-                  final trimmed = value.trim();
-                  final profileState = context.read<ProfileState>();
-                  final hasDuplicate = profileState.profiles.any(
-                    (p) => p.name.toLowerCase() == trimmed.toLowerCase(),
-                  );
-                  if (hasDuplicate) {
-                    return 'A profile with this name already exists';
-                  }
-                  return null;
-                },
-              ),
-            ],
+  Widget _buildNameStep() {
+    return _Step(
+      icon: Icons.person_outline,
+      title: 'What should we call you?',
+      subtitle: 'This will be the name for your local profile. You can add more profiles later.',
+      dismissKeyboardOnDrag: true,
+      child: Form(
+        key: _nameFormKey,
+        child: TextFormField(
+          controller: _nameController,
+          autofocus: true,
+          textInputAction: TextInputAction.next,
+          onFieldSubmitted: (_) => _nextPage(),
+          decoration: const InputDecoration(
+            labelText: 'Profile Name',
+            hintText: 'e.g., Work, Personal',
+            prefixIcon: Icon(Icons.badge_outlined),
           ),
+          validator: (value) {
+            if (value == null || value.trim().isEmpty) {
+              return 'Please enter a profile name';
+            }
+            final trimmed = value.trim();
+            final profiles = context.read<ProfileState>().profiles;
+            final hasDuplicate =
+                profiles.any(
+                  (p) => p.name.toLowerCase() == trimmed.toLowerCase(),
+                ) ||
+                profileNameCollides(trimmed, profiles);
+            if (hasDuplicate) {
+              return 'A profile with this name already exists';
+            }
+            return null;
+          },
         ),
       ),
     );
   }
 
   Widget _buildWelcomeStep(ThemeData theme) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.task_alt, size: 72, color: theme.colorScheme.primary),
-            const SizedBox(height: 24),
-            Text(
-              'Welcome to Taskdroid',
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                letterSpacing: -0.5,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'A powerful, offline-first task manager powered by TaskChampion.',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 40),
-            _buildFeatureItem(
-              theme,
-              Icons.format_list_bulleted,
-              'Task Management',
-              'Organize tasks with projects, tags, priorities, and due dates.',
-            ),
-            _buildFeatureItem(
-              theme,
-              Icons.sync,
-              'Sync Across Devices',
-              'Connect to a TaskChampion sync server to keep tasks in sync.',
-            ),
-            _buildFeatureItem(
-              theme,
-              Icons.calendar_today,
-              'Calendar Integration',
-              'Mirror tasks with due dates to your system calendar automatically.',
-            ),
-            _buildFeatureItem(
-              theme,
-              Icons.speed,
-              'Smart Priorities',
-              'Automatic urgency scoring helps you focus on what matters most.',
-            ),
-            _buildFeatureItem(
-              theme,
-              Icons.filter_alt,
-              'Filter Presets',
-              'Save and quickly switch between custom task filters.',
-            ),
-          ],
-        ),
+    return _Step(
+      icon: Icons.task_alt,
+      title: 'Welcome to Taskdroid',
+      subtitle:
+          'A powerful, offline-first task manager powered by TaskChampion.',
+      child: Column(
+        children: [
+          _buildFeatureItem(
+            theme,
+            Icons.format_list_bulleted,
+            'Task Management',
+            'Organize tasks with projects, tags, priorities, and due dates.',
+          ),
+          _buildFeatureItem(
+            theme,
+            Icons.sync,
+            'Sync Across Devices',
+            'Connect to a TaskChampion sync server to keep tasks in sync.',
+          ),
+          _buildFeatureItem(
+            theme,
+            Icons.calendar_today,
+            'Calendar Integration',
+            'Mirror tasks with due dates to your system calendar automatically.',
+          ),
+          _buildFeatureItem(
+            theme,
+            Icons.speed,
+            'Smart Priorities',
+            'Automatic urgency scoring helps you focus on what matters most.',
+          ),
+          _buildFeatureItem(
+            theme,
+            Icons.filter_alt,
+            'Filter Presets',
+            'Save and quickly switch between custom task filters.',
+            last: true,
+          ),
+        ],
       ),
     );
   }
@@ -333,37 +284,40 @@ class _OnboardingPageState extends State<OnboardingPage> {
     ThemeData theme,
     IconData icon,
     String title,
-    String description,
-  ) {
+    String description, {
+    bool last = false,
+  }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: EdgeInsets.only(bottom: last ? 0 : AppSpace.lg),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Icon(
-              icon,
-              color: theme.colorScheme.onPrimaryContainer,
-              size: 24,
+          SizedBox.square(
+            dimension: 40,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.secondaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: theme.colorScheme.onSecondaryContainer,
+                size: 20,
+              ),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: AppSpace.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: AppSpace.xs),
                 Text(
                   description,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -379,74 +333,38 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   Widget _buildThemeStep(ThemeData theme) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer.withValues(
-                  alpha: 0.5,
-                ),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.palette_outlined,
-                size: 64,
-                color: theme.colorScheme.primary,
-              ),
+    return _Step(
+      icon: Icons.palette_outlined,
+      title: 'Choose your theme',
+      subtitle: 'Select your preferred appearance. You can always change this later in Settings.',
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildThemeCard(
+              theme,
+              'Light',
+              Icons.light_mode,
+              !_darkTheme,
+              () {
+                setState(() => _darkTheme = false);
+                context.read<AppState>().setDarkTheme(false);
+              },
             ),
-            const SizedBox(height: 32),
-            Text(
-              'Choose your theme',
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                letterSpacing: -0.5,
-              ),
+          ),
+          const SizedBox(width: AppSpace.lg),
+          Expanded(
+            child: _buildThemeCard(
+              theme,
+              'Dark',
+              Icons.dark_mode,
+              _darkTheme,
+              () {
+                setState(() => _darkTheme = true);
+                context.read<AppState>().setDarkTheme(true);
+              },
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Select your preferred appearance. You can always change this later in Settings.',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 48),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildThemeCard(
-                    theme,
-                    'Light',
-                    Icons.light_mode,
-                    !_darkTheme,
-                    () {
-                      setState(() => _darkTheme = false);
-                      context.read<AppState>().setDarkTheme(false);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildThemeCard(
-                    theme,
-                    'Dark',
-                    Icons.dark_mode,
-                    _darkTheme,
-                    () {
-                      setState(() => _darkTheme = true);
-                      context.read<AppState>().setDarkTheme(true);
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -458,42 +376,39 @@ class _OnboardingPageState extends State<OnboardingPage> {
     bool selected,
     VoidCallback onTap,
   ) {
-    return GestureDetector(
+    final colorScheme = theme.colorScheme;
+    final foreground = selected
+        ? colorScheme.onPrimaryContainer
+        : colorScheme.onSurfaceVariant;
+
+    return AppPressable(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 32),
+        duration: AppMotion.of(context, AppMotion.normal),
+        curve: AppMotion.standard,
+        padding: const EdgeInsets.symmetric(vertical: AppSpace.xl),
         decoration: BoxDecoration(
           color: selected
-              ? theme.colorScheme.primaryContainer
-              : theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.3,
-                ),
+              ? colorScheme.primaryContainer
+              : colorScheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(AppRadius.card),
+          // Always 2 px so selecting a card does not change its size.
           border: Border.all(
             color: selected
-                ? theme.colorScheme.primary
-                : theme.colorScheme.outline.withValues(alpha: 0.2),
-            width: selected ? 2 : 1,
+                ? colorScheme.primary
+                : colorScheme.primary.withValues(alpha: 0),
+            width: 2,
           ),
         ),
         child: Column(
           children: [
-            Icon(
-              icon,
-              size: 48,
-              color: selected
-                  ? theme.colorScheme.onPrimaryContainer
-                  : theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 16),
+            Icon(icon, size: 48, color: foreground),
+            const SizedBox(height: AppSpace.lg),
             Text(
               label,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-                color: selected
-                    ? theme.colorScheme.onPrimaryContainer
-                    : theme.colorScheme.onSurfaceVariant,
+                color: foreground,
               ),
             ),
           ],
@@ -502,248 +417,128 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
-  Widget _buildCalendarStep(ThemeData theme) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer.withValues(
-                  alpha: 0.5,
-                ),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.calendar_month,
-                size: 64,
-                color: theme.colorScheme.primary,
-              ),
-            ),
-            const SizedBox(height: 32),
-            Text(
-              'Calendar Sync',
-              style: theme.textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                letterSpacing: -0.5,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Allow Taskdroid to automatically mirror tasks with due dates directly to your device calendar.',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 48),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.4,
-                ),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: theme.colorScheme.outline.withValues(alpha: 0.1),
-                ),
-              ),
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Enable Calendar Sync',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: _requestingCalendar
-                    ? const Text('Requesting permission...')
-                    : Text(
-                        _calendarSync
-                            ? 'Calendar sync is active'
-                            : 'Tap to grant permissions',
-                      ),
-                value: _calendarSync,
-                activeThumbColor: theme.colorScheme.primary,
-                onChanged: _requestingCalendar
-                    ? null
-                    : (value) async {
-                        if (value) {
-                          setState(() => _requestingCalendar = true);
-                          final service = CalendarService();
-                          final hasPermission = await service
-                              .requestPermissions();
-                          if (!mounted) return;
-                          setState(() {
-                            _requestingCalendar = false;
-                            _calendarSync = hasPermission;
-                          });
-                          if (!hasPermission) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Calendar permission denied. You can enable it later.',
-                                ),
-                              ),
-                            );
-                          }
-                        } else {
-                          setState(() => _calendarSync = false);
-                        }
-                      },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSyncStep(ThemeData theme) {
-    return Center(
-      child: SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Form(
-          key: _syncFormKey,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer.withValues(
-                    alpha: 0.5,
-                  ),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.cloud_sync_outlined,
-                  size: 64,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 32),
-              Text(
-                'Sync Server',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Connect to a TaskChampion sync server to backup and share tasks. You can skip this and set it up later.',
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 40),
-              TextFormField(
-                controller: _serverUrlController,
-                decoration: const InputDecoration(
-                  labelText: 'Server URL',
-                  hintText: 'https://sync.example.com',
-                  prefixIcon: Icon(Icons.dns_outlined),
-                ),
-                keyboardType: TextInputType.url,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _uuidController,
-                decoration: const InputDecoration(
-                  labelText: 'Client UUID',
-                  prefixIcon: Icon(Icons.fingerprint),
-                  hintText: '123e4567-e89b-12d3-a456-426614174000',
-                ),
-                validator: (value) {
-                  if (value != null && value.isNotEmpty) {
-                    final uuidRegex = RegExp(
-                      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-                      caseSensitive: false,
-                    );
-                    if (!uuidRegex.hasMatch(value)) {
-                      return 'Enter a valid UUID';
-                    }
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _secretController,
-                decoration: const InputDecoration(
-                  labelText: 'Encryption Secret',
-                  prefixIcon: Icon(Icons.key_outlined),
-                ),
-                obscureText: true,
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                height: 54,
-                child: OutlinedButton.icon(
-                  onPressed: _testingServer ? null : _testServer,
-                  icon: _testingServer
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.network_check),
-                  label: Text(
-                    _testingServer
-                        ? 'Testing Connection...'
-                        : 'Test Server Connection',
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                ),
-              ),
-              if (_serverTestResult != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _serverTestResult!,
-                        style: TextStyle(
-                          color: _serverTestSuccess
-                              ? Colors.green
-                              : theme.colorScheme.error,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (!_serverTestSuccess &&
-                          (_serverTestResult!.toLowerCase().contains(
-                                'certificate',
-                              ) ||
-                              _serverTestResult!.toLowerCase().contains(
-                                'unknownissuer',
-                              )))
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Using a private CA? Install it in Android Settings, '
-                            'then enable "Trust user CA certificates" in '
-                            'Taskdroid Settings and restart.',
-                            style: TextStyle(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontSize: 12,
-                            ),
+  Widget _buildCalendarStep() {
+    return _Step(
+      icon: Icons.calendar_month,
+      title: 'Calendar Sync',
+      subtitle: 'Allow Taskdroid to automatically mirror tasks with due dates directly to your device calendar.',
+      child: AppSectionCard(
+        child: AppListRow.toggle(
+          title: 'Enable Calendar Sync',
+          subtitle: _requestingCalendar
+              ? 'Requesting permission...'
+              : _calendarSync
+              ? 'Calendar sync is active'
+              : 'Tap to grant permissions',
+          value: _calendarSync,
+          onChanged: _requestingCalendar
+              ? null
+              : (value) async {
+                  if (value) {
+                    setState(() => _requestingCalendar = true);
+                    final service = CalendarService();
+                    final hasPermission = await service.requestPermissions();
+                    if (!mounted) return;
+                    setState(() {
+                      _requestingCalendar = false;
+                      _calendarSync = hasPermission;
+                    });
+                    if (!hasPermission) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Calendar permission denied. You can enable it later.',
                           ),
                         ),
-                    ],
-                  ),
-                ),
+                      );
+                    }
+                  } else {
+                    setState(() => _calendarSync = false);
+                  }
+                },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSyncStep() {
+    return _Step(
+      icon: Icons.cloud_sync_outlined,
+      title: 'Sync Server',
+      subtitle: 'Connect to a TaskChampion sync server to backup and share tasks. You can skip this and set it up later.',
+      dismissKeyboardOnDrag: true,
+      child: Form(
+        key: _syncFormKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              controller: _serverUrlController,
+              decoration: const InputDecoration(
+                labelText: 'Server URL',
+                hintText: 'https://sync.example.com',
+                prefixIcon: Icon(Icons.dns_outlined),
+              ),
+              keyboardType: TextInputType.url,
+            ),
+            const SizedBox(height: AppSpace.md),
+            TextFormField(
+              controller: _uuidController,
+              decoration: const InputDecoration(
+                labelText: 'Client UUID',
+                prefixIcon: Icon(Icons.fingerprint),
+                hintText: '123e4567-e89b-12d3-a456-426614174000',
+              ),
+              validator: (value) {
+                if (value != null && value.isNotEmpty) {
+                  final uuidRegex = RegExp(
+                    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+                    caseSensitive: false,
+                  );
+                  if (!uuidRegex.hasMatch(value)) {
+                    return 'Enter a valid UUID';
+                  }
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: AppSpace.md),
+            TextFormField(
+              controller: _secretController,
+              decoration: const InputDecoration(
+                labelText: 'Encryption Secret',
+                prefixIcon: Icon(Icons.key_outlined),
+              ),
+              obscureText: true,
+            ),
+            const SizedBox(height: AppSpace.lg),
+            OutlinedButton.icon(
+              onPressed: _testingServer ? null : _testServer,
+              icon: _testingServer
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.network_check),
+              label: Text(
+                _testingServer
+                    ? 'Testing Connection...'
+                    : 'Test Server Connection',
+              ),
+              style: OutlinedButton.styleFrom(
+                shape: const StadiumBorder(),
+                minimumSize: const Size.fromHeight(AppRow.single),
+              ),
+            ),
+            if (_serverTestResult != null) ...[
+              const SizedBox(height: AppSpace.md),
+              ServerTestResult(
+                message: _serverTestResult!,
+                success: _serverTestSuccess,
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -751,61 +546,51 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   Widget _buildBottomBar(ThemeData theme) {
     final isLastStep = _currentStep == _totalSteps - 1;
+    final pillStyle = FilledButton.styleFrom(shape: const StadiumBorder());
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border(
-          top: BorderSide(
-            color: theme.colorScheme.outline.withValues(alpha: 0.1),
-          ),
-        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.xl,
+        AppSpace.lg,
+        AppSpace.xl,
+        AppSpace.xl,
       ),
       child: Row(
         children: [
-          // back btn
-          if (_currentStep > 0)
-            TextButton(
+          // Kept in the layout on step 1 so the dots stay put.
+          Visibility(
+            visible: _currentStep > 0,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: TextButton(
               onPressed: _isCreating ? null : _prevPage,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Back',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            )
-          else
-            const SizedBox(width: 70),
+              child: const Text('Back'),
+            ),
+          ),
 
           const Spacer(),
 
           // dots progress
           Row(
             mainAxisSize: MainAxisSize.min,
-            children: List.generate(_totalSteps, (index) {
-              final isActive = index == _currentStep;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.fastOutSlowIn,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                width: isActive ? 24 : 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: isActive
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(4),
+            children: [
+              for (var index = 0; index < _totalSteps; index++) ...[
+                if (index > 0) const SizedBox(width: AppSpace.xs),
+                AnimatedContainer(
+                  duration: AppMotion.of(context, AppMotion.slow),
+                  curve: AppMotion.standard,
+                  width: index == _currentStep ? 24 : 8,
+                  height: 8,
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: index == _currentStep
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.primaryContainer,
+                  ),
                 ),
-              );
-            }),
+              ],
+            ],
           ),
 
           const Spacer(),
@@ -813,53 +598,102 @@ class _OnboardingPageState extends State<OnboardingPage> {
           if (isLastStep) ...[
             TextButton(
               onPressed: _isCreating ? null : _skipAndFinish,
-              child: Text(
-                'Skip',
-                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              style: TextButton.styleFrom(
+                foregroundColor: theme.colorScheme.onSurfaceVariant,
               ),
+              child: const Text('Skip'),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpace.sm),
             FilledButton(
               onPressed: _isCreating ? null : _finish,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
+              style: pillStyle,
               child: _isCreating
                   ? const SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text(
-                      'Finish',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
+                  : const Text('Finish'),
             ),
-          ] else ...[
+          ] else
             FilledButton(
               onPressed: _isCreating ? null : _nextPage,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 14,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
+              style: pillStyle,
+              child: const Text('Next'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One onboarding step: a hero icon, a title, a subtitle and the step's own
+/// content, centred and scrollable.
+class _Step extends StatelessWidget {
+  const _Step({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.child,
+    this.dismissKeyboardOnDrag = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget? child;
+  final bool dismissKeyboardOnDrag;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Center(
+      child: SingleChildScrollView(
+        keyboardDismissBehavior: dismissKeyboardOnDrag
+            ? ScrollViewKeyboardDismissBehavior.onDrag
+            : ScrollViewKeyboardDismissBehavior.manual,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colorScheme.primaryContainer,
+                shape: BoxShape.circle,
               ),
-              child: const Text(
-                'Next',
-                style: TextStyle(fontWeight: FontWeight.bold),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.xl),
+                child: Icon(
+                  icon,
+                  size: 64,
+                  color: colorScheme.onPrimaryContainer,
+                ),
               ),
             ),
+            const SizedBox(height: AppSpace.xl),
+            Text(
+              title,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpace.md),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            if (child != null) ...[
+              const SizedBox(height: AppSpace.xl * 2),
+              child!,
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
