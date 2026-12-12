@@ -13,6 +13,7 @@ import 'package:taskdroid/services/storage_locations.dart';
 import 'package:taskdroid/services/storage_permissions.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/app_drawer.dart';
+import 'package:taskdroid/widgets/common/app_confirm_dialog.dart';
 import 'package:taskdroid/widgets/common/app_list_row.dart';
 import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
@@ -28,6 +29,14 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  late Future<String> _storagePathFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _storagePathFuture = getGlobalStoragePath();
+  }
+
   String _getActionName(SwipeAction action) {
     switch (action) {
       case SwipeAction.none:
@@ -174,27 +183,15 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _handleTrustUserCerts(BuildContext context, bool value) async {
     if (value) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Trust user certificates?'),
-          content: const Text(
+      final confirmed = await showAppConfirmDialog(
+        context,
+        title: 'Trust user certificates?',
+        message:
             'Only enable this if you installed the certificate yourself. '
             'User-installed CAs can be used to intercept HTTPS traffic.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Enable'),
-            ),
-          ],
-        ),
+        confirmLabel: 'Enable',
       );
-      if (confirmed != true || !context.mounted) return;
+      if (!confirmed || !context.mounted) return;
     }
 
     // Each sync builds a fresh HTTPS client that reloads the trust store, so
@@ -244,7 +241,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildStorageSection(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return FutureBuilder<String>(
-      future: getGlobalStoragePath(),
+      future: _storagePathFuture,
       builder: (context, snapshot) {
         final basePath = snapshot.data ?? 'Loading...';
         return AppSectionCard.rows([
@@ -253,7 +250,9 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: basePath,
             subtitleMaxLines: 2,
             trailing: IconButton(
-              onPressed: () => _copyStoragePath(context, basePath),
+              onPressed: snapshot.hasData
+                  ? () => _copyStoragePath(context, snapshot.data!)
+                  : null,
               icon: const Icon(Icons.copy_rounded, size: 18),
               tooltip: 'Copy path',
             ),
@@ -454,15 +453,17 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       value: copyData,
                       contentPadding: EdgeInsets.zero,
-                      onChanged: (v) =>
-                          setDialogState(() => copyData = v ?? true),
+                      onChanged: (v) => setDialogState(() {
+                        copyData = v ?? true;
+                        if (!copyData) deleteOld = false;
+                      }),
                     ),
                     CheckboxListTile(
                       title: const Text(
                         'Delete profile folders from old location',
                       ),
                       subtitle: const Text('Only available when copying data'),
-                      value: deleteOld,
+                      value: copyData && deleteOld,
                       contentPadding: EdgeInsets.zero,
                       onChanged: copyData
                           ? (v) => setDialogState(() => deleteOld = v ?? false)
@@ -573,11 +574,12 @@ class _SettingsPageState extends State<SettingsPage> {
       context,
       title: 'Calendar',
       options: [
-        const AppSheetOption(
-          value: _CalendarChoice.useDefault(),
+        AppSheetOption(
+          value: const _CalendarChoice.useDefault(),
           title: 'Default writable calendar',
           subtitle: 'Use Android primary calendar when possible',
           icon: Icons.auto_awesome_outlined,
+          selected: profileState.currentProfile?.calendarId == null,
         ),
         for (final calendar in calendars)
           AppSheetOption(
@@ -729,31 +731,36 @@ class _SettingsPageState extends State<SettingsPage> {
     } else {
       final shouldDelete = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Remove Calendar Events?'),
-          content: const Text(
-            'Do you want to clear all Taskdroid events from your system calendar?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep Events'),
+        builder: (dialogContext) {
+          final colorScheme = Theme.of(dialogContext).colorScheme;
+          return AlertDialog(
+            title: const Text('Remove Calendar Events?'),
+            content: const Text(
+              'Do you want to clear all Taskdroid events from your system '
+              'calendar?',
             ),
-            FilledButton.tonal(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-                backgroundColor: Theme.of(context).colorScheme.errorContainer,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Keep Events'),
               ),
-              child: const Text('Remove All'),
-            ),
-          ],
-        ),
+              FilledButton.tonal(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colorScheme.errorContainer,
+                  foregroundColor: colorScheme.onErrorContainer,
+                ),
+                child: const Text('Remove All'),
+              ),
+            ],
+          );
+        },
       );
 
-      if (!context.mounted) return;
+      // Dismissing the dialog (back / tap outside) cancels disabling sync.
+      if (shouldDelete == null || !context.mounted) return;
 
-      if (shouldDelete == true) {
+      if (shouldDelete) {
         final count = await calendarService.deleteAllEvents();
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -774,12 +781,14 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (_) => RecurrenceLimitSheet(currentValue: current),
     );
     if (result == null || !context.mounted) return;
-    await context.read<ProfileState>().setRecurrenceLimitForCurrentProfile(
-      result,
-    );
-    if (!context.mounted) return;
     final error = await context.read<TaskState>().setRecurrenceLimit(result);
     if (!context.mounted) return;
+    if (error == null) {
+      await context.read<ProfileState>().setRecurrenceLimitForCurrentProfile(
+        result,
+      );
+      if (!context.mounted) return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(

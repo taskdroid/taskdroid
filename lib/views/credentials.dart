@@ -9,6 +9,7 @@ import 'package:taskdroid/services/taskrc_config_service.dart';
 import 'package:taskdroid/src/rust/api.dart' hide ServerTestResult;
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/app_drawer.dart';
+import 'package:taskdroid/widgets/common/app_confirm_dialog.dart';
 import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
@@ -35,6 +36,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
   bool _testSuccess = false;
   String? _testResult;
   bool _isEditing = false;
+  bool _creatingNew = false;
   String? _editingProfileId;
   ProfileState? _profileState;
 
@@ -59,6 +61,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
   }
 
   void _loadCurrentProfile() {
+    if (_creatingNew) return;
     final profileState = context.read<ProfileState>();
     final profile = profileState.currentProfile;
 
@@ -79,7 +82,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
     }
   }
 
-  void _clearForm() {
+  void _clearForm({bool creatingNew = false}) {
     setState(() {
       _nameController.clear();
       _uuidController.clear();
@@ -87,6 +90,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
       _serverUrlController.clear();
       _editingProfileId = null;
       _isEditing = false;
+      _creatingNew = creatingNew;
       _testSuccess = false;
       _testResult = null;
       _configValues = {};
@@ -101,18 +105,35 @@ class _CredentialsPageState extends State<CredentialsPage> {
     setState(() => _isLoading = true);
 
     final profileState = context.read<ProfileState>();
-    final existingProfile = profileState.currentProfile;
-    final profile = Profile(
-      id: _editingProfileId ?? const Uuid().v4(),
-      name: _nameController.text.trim(),
-      uuid: _uuidController.text.trim(),
-      secret: _secretController.text,
-      serverUrl: _serverUrlController.text.trim(),
-      calendarSync: existingProfile?.calendarSync ?? false,
-      recurrenceLimit: existingProfile?.recurrenceLimit ?? 1,
-    );
+    final wasEditing = _isEditing;
+    final editingId = _editingProfileId;
+    final name = _nameController.text.trim();
+    final uuid = _uuidController.text.trim();
+    final secret = _secretController.text;
+    final serverUrl = _serverUrlController.text.trim();
 
-    if (_isEditing) {
+    if (wasEditing && editingId != null) {
+      Profile? existing;
+      for (final p in profileState.profiles) {
+        if (p.id == editingId) {
+          existing = p;
+          break;
+        }
+      }
+      final profile = existing != null
+          ? existing.copyWith(
+              name: name,
+              uuid: uuid,
+              secret: secret,
+              serverUrl: serverUrl,
+            )
+          : Profile(
+              id: editingId,
+              name: name,
+              uuid: uuid,
+              secret: secret,
+              serverUrl: serverUrl,
+            );
       final ok = await profileState.updateProfile(profile);
       if (!ok) {
         if (!mounted) return;
@@ -125,7 +146,16 @@ class _CredentialsPageState extends State<CredentialsPage> {
         return;
       }
     } else {
+      final profile = Profile(
+        id: const Uuid().v4(),
+        name: name,
+        uuid: uuid,
+        secret: secret,
+        serverUrl: serverUrl,
+      );
+      _creatingNew = true;
       await profileState.addProfile(profile);
+      _creatingNew = false;
       await profileState.setCurrentProfile(profile.id);
     }
 
@@ -134,7 +164,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(_isEditing ? 'Profile updated' : 'Profile created'),
+        content: Text(wasEditing ? 'Profile updated' : 'Profile created'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -192,24 +222,26 @@ class _CredentialsPageState extends State<CredentialsPage> {
   }
 
   Future<void> _loadConfig(Profile profile) async {
+    final profileId = profile.id;
     setState(() => _configLoading = true);
     try {
       final taskState = context.read<TaskState>();
-      if (taskState.currentProfileId != profile.id) {
+      if (taskState.currentProfileId != profileId) {
         await taskState.loadProfile(profile, forceReload: true);
       }
-      if (!mounted) return;
+      if (!mounted || _editingProfileId != profileId) return;
       final tm = taskState.taskManager;
       if (tm != null) {
         final service = TaskrcConfigService(tm);
         final values = await service.getAllConfig();
+        if (!mounted || _editingProfileId != profileId) return;
         final path = await TaskrcConfigService.resolveTaskrcPath(profile);
-        if (!mounted) return;
+        if (!mounted || _editingProfileId != profileId) return;
         setState(() {
           _configValues = values;
           _configPath = path;
         });
-      } else if (mounted) {
+      } else {
         setState(() {
           _configValues = {};
           _configPath = null;
@@ -218,42 +250,31 @@ class _CredentialsPageState extends State<CredentialsPage> {
     } catch (e) {
       debugPrint('Failed to load config: $e');
     } finally {
-      if (mounted) setState(() => _configLoading = false);
+      if (mounted && _editingProfileId == profileId) {
+        setState(() => _configLoading = false);
+      }
     }
   }
 
   Future<void> _deleteCurrentProfile() async {
-    if (_editingProfileId == null) return;
+    final profileId = _editingProfileId;
+    if (profileId == null) return;
 
     final profileState = context.read<ProfileState>();
-    final theme = Theme.of(context);
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Profile?'),
-        content: const Text(
-          'This will permanently delete the profile and its task data from the current storage location.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.tonal(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: theme.colorScheme.errorContainer,
-              foregroundColor: theme.colorScheme.error,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Delete Profile?',
+      message:
+          'This will permanently delete the profile and its task data from '
+          'the current storage location.',
+      confirmLabel: 'Delete',
+      destructive: true,
     );
 
-    if (confirmed == true && mounted) {
-      await profileState.deleteProfile(_editingProfileId!);
+    if (confirmed && mounted) {
+      _creatingNew = false;
+      await profileState.deleteProfile(profileId);
       if (mounted) _clearForm();
     }
   }
@@ -293,7 +314,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
 
     if (picked == null || !mounted) return;
     if (picked == newProfile) {
-      _clearForm();
+      _clearForm(creatingNew: true);
       return;
     }
     // The dropdown only fired on a change, so re-picking the profile being
@@ -304,7 +325,15 @@ class _CredentialsPageState extends State<CredentialsPage> {
       return;
     }
 
-    final profile = profileState.profiles.firstWhere((p) => p.id == picked);
+    Profile? profile;
+    for (final p in profileState.profiles) {
+      if (p.id == picked) {
+        profile = p;
+        break;
+      }
+    }
+    if (profile == null) return;
+    _creatingNew = false;
     await context.read<TaskState>().loadProfile(profile, forceReload: true);
     if (!mounted) return;
     await profileState.setCurrentProfile(picked);
@@ -767,6 +796,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
       final issues = tm == null
           ? <ConfigIssue>[]
           : await TaskrcConfigService(tm).validateTaskrc(result);
+      final validationSkipped = tm == null;
       if (!context.mounted) return;
       if (issues.isNotEmpty) {
         final proceed = await _showValidationWarning(context, issues);
@@ -776,15 +806,23 @@ class _CredentialsPageState extends State<CredentialsPage> {
       final ok = await TaskrcConfigService.writeRawContent(profile, result);
       if (!context.mounted) return;
       if (ok) {
+        String? reloadError;
         try {
           final taskState = context.read<TaskState>();
           await taskState.loadProfile(profile, forceReload: true);
           await _loadConfig(profile);
-        } catch (_) {}
+        } catch (e) {
+          reloadError = '$e';
+        }
         if (!context.mounted) return;
+        final message = reloadError != null
+            ? 'Config saved, but reload failed: $reloadError'
+            : validationSkipped
+                ? 'Config saved (validation skipped).'
+                : 'Config saved.';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Config saved.'),
+          SnackBar(
+            content: Text(message),
             behavior: SnackBarBehavior.floating,
           ),
         );

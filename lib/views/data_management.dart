@@ -5,6 +5,7 @@ import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/services/backup_file_io.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/app_drawer.dart';
+import 'package:taskdroid/widgets/common/app_confirm_dialog.dart';
 import 'package:taskdroid/widgets/common/app_list_row.dart';
 import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
@@ -354,26 +355,14 @@ class _DataManagementPageState extends State<DataManagementPage>
     if (!context.mounted) return null;
 
     if (count > 500) {
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Large Data Set'),
-          content: Text(
+      final confirm = await showAppConfirmDialog(
+        context,
+        title: 'Large Data Set',
+        message:
             'You are about to export $count tasks. This may take a moment.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
+        confirmLabel: 'Continue',
       );
-      if (confirm != true) return null;
+      if (!confirm) return null;
     }
 
     if (!context.mounted) return null;
@@ -406,27 +395,16 @@ class _DataManagementPageState extends State<DataManagementPage>
     final json = _importController.text.trim();
     if (json.isEmpty) return;
 
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Import'),
-        content: const Text(
-          'This will merge these tasks into your current profile. This action can only be reverted using "Undo" if available.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Import'),
-          ),
-        ],
-      ),
+    final confirm = await showAppConfirmDialog(
+      context,
+      title: 'Confirm Import',
+      message:
+          'This will merge these tasks into your current profile. This action '
+          'can only be reverted using "Undo" if available.',
+      confirmLabel: 'Import',
     );
 
-    if (confirm != true || !context.mounted) return;
+    if (!confirm || !context.mounted) return;
 
     final error = await taskState.importData(json);
     if (!context.mounted) return;
