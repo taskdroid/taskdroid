@@ -13,9 +13,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 /// Configures the process-wide HTTPS trust store
 ///
 /// `trust_user_certs` adds CAs installed through Android Settings to the
-/// system trust store. It must be called before any HTTPS request; ureq caches
-/// its root store, so changes take effect after an app restart.
-void configureTls({required bool trustUserCerts}) =>
+/// system trust store. The first call must come before any HTTPS request;
+/// later calls take effect from the next sync, without a restart.
+/// Returns `true` if the setting was applied immediately, or `false` if the
+/// Android CA bundle could not be created or rewritten.
+bool configureTls({required bool trustUserCerts}) =>
     RustLib.instance.api.crateApiConfigureTls(trustUserCerts: trustUserCerts);
 
 /// Checks that `url` points at a reachable TaskChampion sync server

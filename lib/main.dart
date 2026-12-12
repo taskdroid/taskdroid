@@ -17,8 +17,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
 
-  // ureq caches its root store on the first HTTPS request, so the trust
-  // setting has to be applied before the UI can trigger any network call
+  // The first call points the TLS clients at the CA bundle, so it has to run
+  // before the UI can trigger any network call
   final prefs = await SharedPreferences.getInstance();
   configureTls(
     trustUserCerts: prefs.getBool(AppState.trustUserCertsKey) ?? false,

@@ -66,7 +66,7 @@ class ServerTestResult extends StatelessWidget {
               Text(
                 'Using a private CA? Install it in Android Settings, '
                 'then enable "Trust user CA certificates" in '
-                'Taskdroid Settings and restart.',
+                'Taskdroid Settings, then test again.',
                 style: theme.textTheme.bodySmall?.copyWith(color: foreground),
               ),
             ],

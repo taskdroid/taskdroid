@@ -1455,9 +1455,7 @@ fn wire__crate__api__configure_tls_impl(
             let api_trust_user_certs = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>({
-                    crate::api::configure_tls(api_trust_user_certs);
-                })?;
+                let output_ok = Ok::<_, ()>(crate::api::configure_tls(api_trust_user_certs))?;
                 std::result::Result::Ok(output_ok)
             })())
         },

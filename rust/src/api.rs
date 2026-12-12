@@ -10,10 +10,13 @@ use std::time::Duration;
 /// Configures the process-wide HTTPS trust store
 ///
 /// `trust_user_certs` adds CAs installed through Android Settings to the
-/// system trust store. it must be called before any HTTPS request
+/// system trust store. The first call must come before any HTTPS request;
+/// later calls take effect from the next sync, without a restart.
+/// Returns `true` if the setting was applied immediately, or `false` if the
+/// Android CA bundle could not be created or rewritten.
 #[frb(sync)]
-pub fn configure_tls(trust_user_certs: bool) {
-    crate::core::tls::configure(trust_user_certs);
+pub fn configure_tls(trust_user_certs: bool) -> bool {
+    crate::core::tls::configure(trust_user_certs)
 }
 
 /// result of connectivity check

@@ -18,6 +18,7 @@ import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 import 'package:taskdroid/widgets/common/app_value_row.dart';
+import 'package:taskdroid/src/rust/api.dart' show configureTls;
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -196,24 +197,26 @@ class _SettingsPageState extends State<SettingsPage> {
       if (confirmed != true || !context.mounted) return;
     }
 
+    // Each sync builds a fresh HTTPS client that reloads the trust store, so
+    // the change applies from the next sync or server test; no restart.
+    final applied = configureTls(trustUserCerts: value);
+    if (!applied) {
+      if (!context.mounted) return;
+      final colorScheme = Theme.of(context).colorScheme;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not update certificate trust right now. Please try again '
+            'or restart the app.',
+            style: TextStyle(color: colorScheme.onError),
+          ),
+          backgroundColor: colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     await context.read<AppState>().setTrustUserCerts(value);
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text(
-          'Taskdroid will close to apply the certificate trust change. '
-          'Reopen it to continue.',
-        ),
-        duration: const Duration(seconds: 8),
-        action: SnackBarAction(
-          // ureq caches its roots for the lifetime of the process, so closing
-          // the activity is not enough; the process itself must exit.
-          label: 'Close',
-          onPressed: () => exit(0),
-        ),
-      ),
-    );
   }
 
   Future<void> _chooseSwipeAction(

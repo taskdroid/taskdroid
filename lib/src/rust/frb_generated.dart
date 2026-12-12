@@ -195,7 +195,7 @@ abstract class RustLibApi extends BaseApi {
     required String content,
   });
 
-  void crateApiConfigureTls({required bool trustUserCerts});
+  bool crateApiConfigureTls({required bool trustUserCerts});
 
   Future<ServerTestResult> crateApiTestServer({required String url});
 
@@ -1108,7 +1108,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  void crateApiConfigureTls({required bool trustUserCerts}) {
+  bool crateApiConfigureTls({required bool trustUserCerts}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -1117,7 +1117,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
+          decodeSuccessData: sse_decode_bool,
           decodeErrorData: null,
         ),
         constMeta: kCrateApiConfigureTlsConstMeta,
