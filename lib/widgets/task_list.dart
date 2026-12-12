@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:taskdroid/models/task_dates.dart';
@@ -10,6 +11,7 @@ import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/views/task_detail.dart';
 import 'package:taskdroid/widgets/common/app_pressable.dart';
 import 'package:taskdroid/widgets/common/fade_slide_in.dart';
+import 'package:taskdroid/widgets/common/priority_dot.dart';
 
 class TaskListView extends StatelessWidget {
   const TaskListView({super.key, required this.tasks, required this.onRefresh});
@@ -260,18 +262,7 @@ class TaskListItem extends StatelessWidget {
       );
     }
 
-    final color = switch (task.priority) {
-      'H' => colorScheme.error,
-      'M' => colorScheme.tertiary,
-      'L' => colorScheme.primary.withValues(alpha: 0.6),
-      _ => colorScheme.outlineVariant,
-    };
-
-    return Container(
-      width: 10,
-      height: 10,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-    );
+    return PriorityDot(priority: task.priority);
   }
 
   String _buildMetadata(TaskView task, {required bool showBuiltinTags}) {

@@ -32,7 +32,8 @@ class AppSectionCard extends StatelessWidget {
   }
 }
 
-/// Stacks [rows] with a hairline between each pair.
+/// Stacks [rows] with a hairline between each pair, inset equally from both
+/// edges so it never runs into the card's border.
 class _AppSectionRows extends StatelessWidget {
   const _AppSectionRows(this.rows);
 
@@ -44,6 +45,7 @@ class _AppSectionRows extends StatelessWidget {
       height: 1,
       thickness: 1,
       indent: AppSpace.lg,
+      endIndent: AppSpace.lg,
       color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.1),
     );
 

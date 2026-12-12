@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/common/app_attribute_chip.dart';
 import 'package:taskdroid/widgets/common/app_collapsible_section.dart';
@@ -89,6 +90,54 @@ void main() {
     expect(find.text('Not set'), findsNothing);
     expect(find.byIcon(Icons.chevron_right), findsNothing);
     expect(find.byIcon(Icons.close), findsOneWidget);
+  });
+
+  testWidgets('a read-only AppValueRow has no chevron', (tester) async {
+    await tester.pumpWidget(
+      _host(const AppValueRow(label: 'Created', value: '1 Jan 2026 09:00')),
+    );
+
+    expect(find.text('1 Jan 2026 09:00'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+  });
+
+  testWidgets('AppValueRow gives a short value room for a long label and '
+      'a long value room against a short label', (tester) async {
+    // The test font draws every glyph as a 1 em square, so the 25-character
+    // label is 400 px wide: it fits in a 600 px row, but not in half of one.
+    tester.view.physicalSize = const Size(600, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    bool truncated(String text) =>
+        tester.renderObject<RenderParagraph>(find.text(text)).didExceedMaxLines;
+
+    await tester.pumpWidget(
+      _host(
+        Column(
+          children: [
+            AppValueRow(
+              label: 'Recurring instances ahead',
+              value: '1',
+              onTap: () {},
+            ),
+            const AppValueRow(
+              icon: Icons.event,
+              label: 'Due',
+              value: '10 Dec 2026 14:30',
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(truncated('Recurring instances ahead'), isFalse);
+    expect(truncated('10 Dec 2026 14:30'), isFalse);
+    // The short value sits flush right, next to the chevron.
+    expect(
+      tester.getTopRight(find.text('1')).dx,
+      greaterThan(tester.getTopLeft(find.byIcon(Icons.chevron_right)).dx - 16),
+    );
   });
 
   testWidgets('AppAttributeChip shows label when unset and value when set', (
