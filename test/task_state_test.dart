@@ -265,4 +265,45 @@ void main() {
       });
     });
   });
+
+  group('mutations without a profile', () {
+    test('single-task actions pass the repository error through', () async {
+      final state = TaskState();
+      var notified = 0;
+      state.addListener(() => notified++);
+      expect(await state.markTaskDone('u'), 'No profile loaded');
+      expect(await state.deleteTask('u'), 'No profile loaded');
+      expect(await state.deleteTaskSingle('u'), 'No profile loaded');
+      expect(await state.deleteTaskSeries('u'), 'No profile loaded');
+      expect(await state.markTaskDoneSingle('u'), 'No profile loaded');
+      expect(notified, 0);
+    });
+
+    for (final (name, action) in [
+      ('bulkMarkDone', (TaskState s) => s.bulkMarkDone()),
+      ('bulkDelete', (TaskState s) => s.bulkDelete()),
+    ]) {
+      test('$name with nothing selected does nothing', () async {
+        final state = TaskState();
+        var notified = 0;
+        state.addListener(() => notified++);
+        expect(await action(state), isNull);
+        expect(notified, 0);
+      });
+
+      test('$name clears the selection, then refreshes', () async {
+        final state = TaskState();
+        state.toggleTaskSelection('a');
+        state.toggleTaskSelection('b');
+        final selectedAtNotify = <int>[];
+        state.addListener(
+          () => selectedAtNotify.add(state.selectedTaskUuids.length),
+        );
+        expect(await action(state), isNull);
+        expect(state.isSelectionMode, isFalse);
+        // clearSelection, refreshPendingTasks, refreshAutocompleteData.
+        expect(selectedAtNotify, [0, 0, 0]);
+      });
+    }
+  });
 }

@@ -58,6 +58,7 @@ class TaskState extends ChangeNotifier {
 
   bool get usesExplicitStatusScope =>
       _filterService.parseQuery(effectiveSearchQuery).usesExplicitStatusScope;
+
   /// Every task when the search names a status, otherwise the current queue.
   List<TaskView> get displaySourceTasks => usesExplicitStatusScope
       ? _repo.allTasks
@@ -194,8 +195,15 @@ class TaskState extends ChangeNotifier {
     return null;
   }
 
-  Future<String?> markTaskDone(String uuid) async {
-    final result = await _repo.markTaskDone(uuid);
+  /// Runs a single-task repository [mutation], then drops the task from the
+  /// calendar. A repository error is returned as is, and stops the calendar
+  /// delete and the reload; a calendar error stops the reload.
+  Future<String?> _mutateAndUncalendar(
+    Future<String?> Function(String uuid) mutation,
+    String uuid, {
+    bool refresh = false,
+  }) async {
+    final result = await mutation(uuid);
     if (result != null) return result;
     if (_isCalendarSyncEnabled) {
       try {
@@ -203,67 +211,28 @@ class TaskState extends ChangeNotifier {
       } catch (e) {
         return 'Calendar sync failed.';
       }
+    }
+    if (refresh) {
+      await refreshPendingTasks();
+      await refreshAutocompleteData();
     }
     return null;
   }
 
-  Future<String?> deleteTask(String uuid) async {
-    final result = await _repo.deleteTask(uuid);
-    if (result != null) return result;
-    if (_isCalendarSyncEnabled) {
-      try {
-        await _calendarService.deleteTask(uuid);
-      } catch (e) {
-        return 'Calendar sync failed.';
-      }
-    }
-    return null;
-  }
+  Future<String?> markTaskDone(String uuid) =>
+      _mutateAndUncalendar(_repo.markTaskDone, uuid);
 
-  Future<String?> deleteTaskSingle(String uuid) async {
-    final result = await _repo.deleteTaskSingle(uuid);
-    if (result != null) return result;
-    if (_isCalendarSyncEnabled) {
-      try {
-        await _calendarService.deleteTask(uuid);
-      } catch (e) {
-        return 'Calendar sync failed.';
-      }
-    }
-    await refreshPendingTasks();
-    await refreshAutocompleteData();
-    return null;
-  }
+  Future<String?> deleteTask(String uuid) =>
+      _mutateAndUncalendar(_repo.deleteTask, uuid);
 
-  Future<String?> deleteTaskSeries(String uuid) async {
-    final result = await _repo.deleteTaskSeries(uuid);
-    if (result != null) return result;
-    if (_isCalendarSyncEnabled) {
-      try {
-        await _calendarService.deleteTask(uuid);
-      } catch (e) {
-        return 'Calendar sync failed.';
-      }
-    }
-    await refreshPendingTasks();
-    await refreshAutocompleteData();
-    return null;
-  }
+  Future<String?> deleteTaskSingle(String uuid) =>
+      _mutateAndUncalendar(_repo.deleteTaskSingle, uuid, refresh: true);
 
-  Future<String?> markTaskDoneSingle(String uuid) async {
-    final result = await _repo.markTaskDoneSingle(uuid);
-    if (result != null) return result;
-    if (_isCalendarSyncEnabled) {
-      try {
-        await _calendarService.deleteTask(uuid);
-      } catch (e) {
-        return 'Calendar sync failed.';
-      }
-    }
-    await refreshPendingTasks();
-    await refreshAutocompleteData();
-    return null;
-  }
+  Future<String?> deleteTaskSeries(String uuid) =>
+      _mutateAndUncalendar(_repo.deleteTaskSeries, uuid, refresh: true);
+
+  Future<String?> markTaskDoneSingle(String uuid) =>
+      _mutateAndUncalendar(_repo.markTaskDoneSingle, uuid, refresh: true);
 
   Future<String?> updateTask(String uuid, UpdateTaskParams params) async {
     final result = await _repo.updateTask(uuid, params);
@@ -323,7 +292,14 @@ class TaskState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String?> bulkMarkDone() async {
+  Future<String?> bulkMarkDone() => _bulkAction(_repo.bulkMarkDone);
+
+  Future<String?> bulkDelete() => _bulkAction(_repo.bulkDelete);
+
+  /// Applies [action] to the selected tasks, skipping recurring templates.
+  Future<String?> _bulkAction(
+    Future<String?> Function(List<String> uuids) action,
+  ) async {
     final ids = _selectedUuids
         .where(
           (uuid) => _repo.findTaskByUuid(uuid)?.isRecurringTemplate != true,
@@ -331,37 +307,7 @@ class TaskState extends ChangeNotifier {
         .toList();
     if (ids.isEmpty) return null;
 
-    final result = await _repo.bulkMarkDone(ids);
-    if (result != null) return result;
-
-    if (_isCalendarSyncEnabled) {
-      final calendarErrors = <String>[];
-      for (final id in ids) {
-        try {
-          await _calendarService.deleteTask(id);
-        } catch (e) {
-          calendarErrors.add(id);
-        }
-      }
-      if (calendarErrors.isNotEmpty) {
-        return 'Calendar sync failed for ${calendarErrors.length} task(s).';
-      }
-    }
-    clearSelection();
-    await refreshPendingTasks();
-    await refreshAutocompleteData();
-    return null;
-  }
-
-  Future<String?> bulkDelete() async {
-    final ids = _selectedUuids
-        .where(
-          (uuid) => _repo.findTaskByUuid(uuid)?.isRecurringTemplate != true,
-        )
-        .toList();
-    if (ids.isEmpty) return null;
-
-    final result = await _repo.bulkDelete(ids);
+    final result = await action(ids);
     if (result != null) return result;
 
     if (_isCalendarSyncEnabled) {
@@ -402,63 +348,50 @@ class TaskState extends ChangeNotifier {
     unawaited(refreshPendingTasks());
   }
 
-  void toggleTag(String tag) {
-    _filterService.toggleTag(tag);
+  /// Applies [change] to the tag/project filters, then saves the tab,
+  /// schedules a reload and notifies.
+  void _updateFilters(void Function() change) {
+    change();
     _tabService.scheduleSave(_currentProfileId, _filterService);
     _scheduleQueryRefresh();
     notifyListeners();
   }
 
-  void toggleProject(String project) {
-    _filterService.toggleProject(project);
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+  void toggleTag(String tag) =>
+      _updateFilters(() => _filterService.toggleTag(tag));
 
-  void toggleExcludedTag(String tag) {
-    _filterService.toggleExcludedTag(tag);
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+  void toggleProject(String project) =>
+      _updateFilters(() => _filterService.toggleProject(project));
 
-  void toggleExcludedProject(String project) {
-    _filterService.toggleExcludedProject(project);
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+  void toggleExcludedTag(String tag) =>
+      _updateFilters(() => _filterService.toggleExcludedTag(tag));
+
+  void toggleExcludedProject(String project) =>
+      _updateFilters(() => _filterService.toggleExcludedProject(project));
 
   void setTagFilters({
     required Set<String> include,
     required Set<String> exclude,
     required FilterMatchMode mode,
-  }) {
-    _filterService.setTagFilters(
+  }) => _updateFilters(
+    () => _filterService.setTagFilters(
       include: include,
       exclude: exclude,
       mode: mode,
-    );
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+    ),
+  );
 
   void setProjectFilters({
     required Set<String> include,
     required Set<String> exclude,
     required FilterMatchMode mode,
-  }) {
-    _filterService.setProjectFilters(
+  }) => _updateFilters(
+    () => _filterService.setProjectFilters(
       include: include,
       exclude: exclude,
       mode: mode,
-    );
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+    ),
+  );
 
   void clearFilters() {
     _filterService.clearFilters();
@@ -541,10 +474,6 @@ class TaskState extends ChangeNotifier {
     unawaited(refreshPendingTasks());
   }
 
-  void clearActiveContext() {
-    setActiveContext(null);
-  }
-
   Future<void> updateContext(
     String id,
     String name,
@@ -570,8 +499,10 @@ class TaskState extends ChangeNotifier {
     return 'Task (${uuid.substring(0, 8)})';
   }
 
-  Future<int> getTotalTaskCount() async {
-    return await _repo.getTotalTaskCount(effectiveSearchQuery);
+  Future<int> getTotalTaskCount({bool unfiltered = false}) async {
+    return await _repo.getTotalTaskCount(
+      unfiltered ? '' : effectiveSearchQuery,
+    );
   }
 
   @override

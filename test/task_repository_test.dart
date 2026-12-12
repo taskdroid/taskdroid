@@ -120,4 +120,24 @@ void main() {
     expect(repository.isLoading, isFalse);
     expect(repository.error, 'Failed to sync with local database.');
   });
+
+  test('mutations report a missing profile', () async {
+    final repository = TaskRepository();
+    const params = UpdateTaskParams(
+      addTags: [],
+      removeTags: [],
+      removeAnnotations: [],
+      addDepends: [],
+      removeDepends: [],
+      setUdas: [],
+    );
+    expect(await repository.markTaskDone('u'), 'No profile loaded');
+    expect(await repository.deleteTask('u'), 'No profile loaded');
+    expect(await repository.deleteTaskSingle('u'), 'No profile loaded');
+    expect(await repository.deleteTaskSeries('u'), 'No profile loaded');
+    expect(await repository.markTaskDoneSingle('u'), 'No profile loaded');
+    expect(await repository.updateTask('u', params), 'No profile loaded');
+    expect(await repository.setRecurrenceLimit(3), 'No profile loaded');
+    expect(repository.recurrenceLimit, 1);
+  });
 }

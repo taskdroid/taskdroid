@@ -22,6 +22,8 @@ class _DataManagementPageState extends State<DataManagementPage>
   late TabController _tabController;
   final TextEditingController _importController = TextEditingController();
   bool _includeDeleted = false;
+  bool _isExporting = false;
+  bool _isImporting = false;
   String? _exportResult;
 
   @override
@@ -124,22 +126,24 @@ class _DataManagementPageState extends State<DataManagementPage>
 
           const SizedBox(height: AppSpace.xl),
           FilledButton.icon(
-            onPressed: taskState.isLoading
+            onPressed: _isExporting || _isImporting || taskState.isLoading
                 ? null
                 : () => _performExportToFile(context, taskState),
             icon: const Icon(Icons.save_alt_rounded),
             label: Text(
-              taskState.isLoading ? 'Processing...' : 'Save Backup to File',
+              _isExporting || taskState.isLoading
+                  ? 'Processing...'
+                  : 'Save Backup to File',
             ),
             style: _buttonStyle,
           ),
 
           const SizedBox(height: AppSpace.md),
           FilledButton.tonalIcon(
-            onPressed: taskState.isLoading
+            onPressed: _isExporting || _isImporting || taskState.isLoading
                 ? null
                 : () => _performExport(context, taskState),
-            icon: taskState.isLoading
+            icon: _isExporting || taskState.isLoading
                 ? SizedBox(
                     width: 18,
                     height: 18,
@@ -150,7 +154,9 @@ class _DataManagementPageState extends State<DataManagementPage>
                   )
                 : const Icon(Icons.analytics_outlined),
             label: Text(
-              taskState.isLoading ? 'Processing...' : 'Generate Backup JSON',
+              _isExporting || taskState.isLoading
+                  ? 'Processing...'
+                  : 'Generate Backup JSON',
             ),
             style: _buttonStyle,
           ),
@@ -284,9 +290,8 @@ class _DataManagementPageState extends State<DataManagementPage>
                         final data = await Clipboard.getData(
                           Clipboard.kTextPlain,
                         );
-                        if (data?.text != null) {
-                          _importController.text = data!.text!;
-                        }
+                        if (!mounted || data?.text == null) return;
+                        _importController.text = data!.text!;
                       },
                       icon: const Icon(Icons.paste_rounded),
                       label: const Text('Paste from Clipboard'),
@@ -300,11 +305,15 @@ class _DataManagementPageState extends State<DataManagementPage>
 
           const SizedBox(height: AppSpace.xl),
           FilledButton.icon(
-            onPressed: taskState.isLoading
+            onPressed: _isImporting || _isExporting || taskState.isLoading
                 ? null
                 : () => _performImport(context, taskState),
             icon: const Icon(Icons.publish_rounded),
-            label: Text(taskState.isLoading ? 'Importing...' : 'Start Import'),
+            label: Text(
+              _isImporting || taskState.isLoading
+                  ? 'Importing...'
+                  : 'Start Import',
+            ),
             style: _buttonStyle,
           ),
         ],
@@ -313,45 +322,57 @@ class _DataManagementPageState extends State<DataManagementPage>
   }
 
   Future<void> _performExport(BuildContext context, TaskState taskState) async {
-    final result = await _generateExport(context, taskState);
-    if (!mounted || result == null) return;
-    setState(() => _exportResult = result);
+    if (_isExporting || _isImporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final result = await _generateExport(context, taskState);
+      if (!mounted || result == null) return;
+      setState(() => _exportResult = result);
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
   }
 
   Future<void> _performExportToFile(
     BuildContext context,
     TaskState taskState,
   ) async {
-    final result = await _generateExport(context, taskState);
-    if (!mounted || result == null) return;
+    if (_isExporting || _isImporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final result = await _generateExport(context, taskState);
+      if (!mounted || result == null) return;
 
-    final now = DateTime.now();
-    final date =
-        '${now.year}-'
-        '${now.month.toString().padLeft(2, '0')}-'
-        '${now.day.toString().padLeft(2, '0')}';
+      final now = DateTime.now();
+      final date =
+          '${now.year}-'
+          '${now.month.toString().padLeft(2, '0')}-'
+          '${now.day.toString().padLeft(2, '0')}';
 
-    final saved = await saveBackupFile(
-      result,
-      suggestedName: 'taskdroid-backup-$date.json',
-    );
-    if (!context.mounted) return;
+      final saved = await saveBackupFile(
+        result,
+        suggestedName: 'taskdroid-backup-$date.json',
+      );
+      if (!context.mounted) return;
 
-    final message = switch (saved) {
-      true => 'Backup saved to file',
-      false => 'Failed to save backup',
-      null => 'Save cancelled',
-    };
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-    );
+      final message = switch (saved) {
+        true => 'Backup saved to file',
+        false => 'Failed to save backup',
+        null => 'Save cancelled',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
   }
 
   Future<String?> _generateExport(
     BuildContext context,
     TaskState taskState,
   ) async {
-    final count = await taskState.getTotalTaskCount();
+    final count = await taskState.getTotalTaskCount(unfiltered: true);
     if (!context.mounted) return null;
 
     if (count > 500) {
@@ -384,14 +405,25 @@ class _DataManagementPageState extends State<DataManagementPage>
       ),
     );
 
+    String? exported;
     try {
-      return await taskState.exportData(includeDeleted: _includeDeleted);
+      exported = await taskState.exportData(includeDeleted: _includeDeleted);
     } finally {
       snackBar.close();
     }
+    if (exported == null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Failed to export tasks'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+    return exported;
   }
 
   Future<void> _performImport(BuildContext context, TaskState taskState) async {
+    if (_isImporting || _isExporting) return;
     final json = _importController.text.trim();
     if (json.isEmpty) return;
 
@@ -406,7 +438,13 @@ class _DataManagementPageState extends State<DataManagementPage>
 
     if (!confirm || !context.mounted) return;
 
-    final error = await taskState.importData(json);
+    setState(() => _isImporting = true);
+    String? error;
+    try {
+      error = await taskState.importData(json);
+    } finally {
+      if (mounted) setState(() => _isImporting = false);
+    }
     if (!context.mounted) return;
 
     if (error == null) {
