@@ -13,9 +13,11 @@ import 'package:taskdroid/services/storage_locations.dart';
 import 'package:taskdroid/services/storage_permissions.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/app_drawer.dart';
+import 'package:taskdroid/widgets/common/app_list_row.dart';
 import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
+import 'package:taskdroid/widgets/common/app_value_row.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -38,225 +40,139 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final appState = context.watch<AppState>();
     final profileState = context.watch<ProfileState>();
     final currentProfile = profileState.currentProfile;
+    final calendarSyncOn = currentProfile?.calendarSync ?? false;
+    final recurrenceLimit = context.watch<TaskState>().recurrenceLimit;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Settings',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Settings')),
       drawer: const AppDrawer(currentRoute: '/settings'),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.lg,
+          AppSpace.sm,
+          AppSpace.lg,
+          AppSpace.xl,
+        ),
         children: [
           const AppSectionHeader('Appearance'),
-          _buildSettingGroup(
-            children: [
-              SwitchListTile(
-                title: const Text(
-                  'Dark theme',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text('Reduces eye strain in low light'),
-                value: appState.isDarkTheme,
-                onChanged: (value) =>
-                    context.read<AppState>().setDarkTheme(value),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              SwitchListTile(
-                title: const Text(
-                  'Show tag and project filters',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'Hide the filter chips and use query syntax instead',
-                ),
-                value: appState.showTagProjectFilters,
-                onChanged: (value) =>
-                    context.read<AppState>().setShowTagProjectFilters(value),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              SwitchListTile(
-                title: const Text(
-                  'Show task state tags',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'Include READY, WAITING, SCHEDULED, and ACTIVE',
-                ),
-                value: appState.showBuiltinTagsInTaskList,
-                onChanged: (value) => context
-                    .read<AppState>()
-                    .setShowBuiltinTagsInTaskList(value),
-              ),
-            ],
-          ),
+          AppSectionCard.rows([
+            AppListRow.toggle(
+              title: 'Dark theme',
+              subtitle: 'Reduces eye strain in low light',
+              value: appState.isDarkTheme,
+              onChanged: (value) =>
+                  context.read<AppState>().setDarkTheme(value),
+            ),
+            AppListRow.toggle(
+              title: 'Show tag and project filters',
+              subtitle: 'Hide the filter chips and use query syntax instead',
+              value: appState.showTagProjectFilters,
+              onChanged: (value) =>
+                  context.read<AppState>().setShowTagProjectFilters(value),
+            ),
+            AppListRow.toggle(
+              title: 'Show task state tags',
+              subtitle: 'Include READY, WAITING, SCHEDULED, and ACTIVE',
+              value: appState.showBuiltinTagsInTaskList,
+              onChanged: (value) =>
+                  context.read<AppState>().setShowBuiltinTagsInTaskList(value),
+            ),
+          ]),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           const AppSectionHeader('Sync & Integration'),
-          _buildSettingGroup(
-            children: [
-              SwitchListTile(
-                title: const Text(
-                  'Sync on start',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text('Automatically sync when the app opens'),
-                value: appState.syncOnStart,
-                onChanged: (value) =>
-                    context.read<AppState>().setSyncOnStart(value),
+          AppSectionCard.rows([
+            AppListRow.toggle(
+              title: 'Sync on start',
+              subtitle: 'Automatically sync when the app opens',
+              value: appState.syncOnStart,
+              onChanged: (value) =>
+                  context.read<AppState>().setSyncOnStart(value),
+            ),
+            AppListRow.toggle(
+              title: 'Calendar sync',
+              subtitle: currentProfile == null
+                  ? 'Select a profile first'
+                  : 'Mirror tasks to ${currentProfile.name}\'s calendar',
+              value: calendarSyncOn,
+              onChanged: currentProfile == null
+                  ? null
+                  : (value) => _handleCalendarToggle(context, value),
+            ),
+            if (currentProfile != null && calendarSyncOn) ...[
+              AppValueRow(
+                label: 'Calendar',
+                icon: Icons.calendar_month_outlined,
+                value: currentProfile.calendarName ?? 'Default',
+                onTap: () => _chooseCalendar(context),
               ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              SwitchListTile(
-                title: const Text(
-                  'System Calendar Sync',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  currentProfile == null
-                      ? 'Select a profile to enable'
-                      : 'Mirror tasks to ${currentProfile.name}\'s calendar',
-                  style: TextStyle(
-                    color: currentProfile == null ? colorScheme.error : null,
-                  ),
-                ),
-                value: currentProfile?.calendarSync ?? false,
-                onChanged: currentProfile == null
-                    ? null
-                    : (value) => _handleCalendarToggle(context, value),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              ListTile(
-                leading: const Icon(Icons.calendar_month_outlined),
-                title: const Text(
-                  'Calendar',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  currentProfile == null
-                      ? 'Select a profile to configure'
-                      : !currentProfile.calendarSync
-                      ? 'Enable System Calendar Sync first'
-                      : currentProfile.calendarName ??
-                            'Default writable calendar',
-                  style: TextStyle(
-                    color: currentProfile == null ? colorScheme.error : null,
-                  ),
-                ),
-                enabled: currentProfile != null && currentProfile.calendarSync,
-                onTap: currentProfile == null || !currentProfile.calendarSync
-                    ? null
-                    : () => _chooseCalendar(context),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              ListTile(
-                leading: const Icon(Icons.notifications_active_outlined),
-                title: const Text(
-                  'Calendar reminder',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  currentProfile == null
-                      ? 'Select a profile to configure'
-                      : !currentProfile.calendarSync
-                      ? 'Enable System Calendar Sync first'
-                      : _formatReminder(currentProfile.calendarReminderMinutes),
-                  style: TextStyle(
-                    color: currentProfile == null ? colorScheme.error : null,
-                  ),
-                ),
-                enabled: currentProfile != null && currentProfile.calendarSync,
-                onTap: currentProfile == null || !currentProfile.calendarSync
-                    ? null
-                    : () => _chooseCalendarReminder(context),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              ListTile(
-                title: const Text(
-                  'Recurring instances ahead',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  currentProfile == null
-                      ? 'Select a profile to configure'
-                      : 'Number of pending recurring instances to generate (Off stops generation).',
-                  style: TextStyle(
-                    color: currentProfile == null ? colorScheme.error : null,
-                  ),
-                ),
-                onTap: currentProfile == null
-                    ? null
-                    : () => _editRecurrenceLimit(context),
-                trailing: SizedBox(
-                  width: 60,
-                  child: Text(
-                    '${context.watch<TaskState>().recurrenceLimit}',
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
+              AppValueRow(
+                label: 'Reminder',
+                icon: Icons.notifications_active_outlined,
+                value: _formatReminder(currentProfile.calendarReminderMinutes),
+                onTap: () => _chooseCalendarReminder(context),
               ),
             ],
-          ),
+            AppValueRow(
+              label: 'Recurring instances ahead',
+              value: currentProfile == null
+                  ? '—'
+                  : recurrenceLimit == 0
+                  ? 'Off'
+                  : '$recurrenceLimit',
+              onTap: currentProfile == null
+                  ? null
+                  : () => _editRecurrenceLimit(context),
+            ),
+          ]),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           const AppSectionHeader('Security'),
-          _buildSettingGroup(
-            children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.security_outlined),
-                title: const Text(
-                  'Trust user CA certificates',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'Use CAs installed through Android Settings.',
-                ),
-                value: appState.trustUserCerts,
-                onChanged: (value) => _handleTrustUserCerts(context, value),
-              ),
-            ],
-          ),
+          AppSectionCard.rows([
+            AppListRow.toggle(
+              icon: Icons.security_outlined,
+              title: 'Trust user CA certificates',
+              subtitle: 'Use CAs installed through Android Settings.',
+              value: appState.trustUserCerts,
+              onChanged: (value) => _handleTrustUserCerts(context, value),
+            ),
+          ]),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           const AppSectionHeader('Storage'),
           _buildStorageSection(context),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           const AppSectionHeader('Gestures'),
-          _buildSettingGroup(
-            padding: const EdgeInsets.all(20),
-            children: [
-              _buildSwipeDropdown(
+          AppSectionCard.rows([
+            AppValueRow(
+              label: 'Swipe right',
+              value: _getActionName(appState.rightSwipeAction),
+              onTap: () => _chooseSwipeAction(
                 context,
-                'Swipe Right',
-                'Action when swiping from left to right',
-                appState.rightSwipeAction,
-                (val) => appState.setRightSwipeAction(val),
+                title: 'Swipe right',
+                current: appState.rightSwipeAction,
+                onPicked: appState.setRightSwipeAction,
               ),
-              const SizedBox(height: 20),
-              _buildSwipeDropdown(
+            ),
+            AppValueRow(
+              label: 'Swipe left',
+              value: _getActionName(appState.leftSwipeAction),
+              onTap: () => _chooseSwipeAction(
                 context,
-                'Swipe Left',
-                'Action when swiping from right to left',
-                appState.leftSwipeAction,
-                (val) => appState.setLeftSwipeAction(val),
+                title: 'Swipe left',
+                current: appState.leftSwipeAction,
+                onPicked: appState.setLeftSwipeAction,
               ),
-            ],
-          ),
+            ),
+          ]),
         ],
       ),
     );
@@ -307,103 +223,68 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildSettingGroup({
-    required List<Widget> children,
-    EdgeInsetsGeometry? padding,
-  }) {
-    return AppSectionCard(
-      padding: padding ?? EdgeInsets.zero,
-      child: Column(children: children),
+  Future<void> _chooseSwipeAction(
+    BuildContext context, {
+    required String title,
+    required SwipeAction current,
+    required void Function(SwipeAction) onPicked,
+  }) async {
+    final picked = await showAppSheet<SwipeAction>(
+      context,
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppSheetHeader(title: title),
+          for (final action in SwipeAction.values)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.lg,
+              ),
+              title: Text(_getActionName(action)),
+              trailing: action == current ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(sheetContext, action),
+            ),
+          const SizedBox(height: AppSpace.lg),
+        ],
+      ),
     );
-  }
 
-  Widget _buildSwipeDropdown(
-    BuildContext context,
-    String label,
-    String subtitle,
-    SwipeAction current,
-    Function(SwipeAction) onChanged,
-  ) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        Text(
-          subtitle,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<SwipeAction>(
-          initialValue: current,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          ),
-          items: SwipeAction.values.map((action) {
-            return DropdownMenuItem(
-              value: action,
-              child: Text(_getActionName(action)),
-            );
-          }).toList(),
-          onChanged: (val) {
-            if (val != null) onChanged(val);
-          },
-        ),
-      ],
-    );
+    if (picked != null) onPicked(picked);
   }
 
   Widget _buildStorageSection(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return FutureBuilder<String>(
       future: getGlobalStoragePath(),
       builder: (context, snapshot) {
         final basePath = snapshot.data ?? 'Loading...';
-        return _buildSettingGroup(
-          children: [
-            ListTile(
-              title: const Text(
-                'Storage location',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: Text(
-                basePath,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: IconButton(
-                onPressed: () => _copyStoragePath(context, basePath),
-                icon: const Icon(Icons.copy_rounded, size: 18),
-                tooltip: 'Copy path',
-              ),
+        return AppSectionCard.rows([
+          AppListRow(
+            title: 'Storage location',
+            subtitle: basePath,
+            subtitleMaxLines: 2,
+            trailing: IconButton(
+              onPressed: () => _copyStoragePath(context, basePath),
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              tooltip: 'Copy path',
             ),
-            const Divider(indent: 16, endIndent: 16, height: 1),
-            ListTile(
-              title: const Text(
-                'Change storage location',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: const Text('Choose from app-accessible folders only'),
-              trailing: const Icon(Icons.folder_rounded),
-              onTap: () => _selectStorageLocation(context),
+          ),
+          AppListRow(
+            title: 'Change storage location',
+            subtitle: 'Choose from app-accessible folders only',
+            trailing: Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: colorScheme.onSurfaceVariant,
             ),
-            const Divider(indent: 16, endIndent: 16, height: 1),
-            ListTile(
-              title: const Text(
-                'Reset to default',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: const Text('Use the app data directory again'),
-              trailing: Icon(Icons.restore_rounded),
-              onTap: () => _resetStorageLocation(context),
-            ),
-          ],
-        );
+            onTap: () => _selectStorageLocation(context),
+          ),
+          AppListRow(
+            title: 'Reset to default',
+            subtitle: 'Use the app data directory again',
+            onTap: () => _resetStorageLocation(context),
+          ),
+        ]);
       },
     );
   }
@@ -412,9 +293,8 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await Clipboard.setData(ClipboardData(text: path));
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Storage path copied')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Storage path copied')));
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -435,40 +315,34 @@ class _SettingsPageState extends State<SettingsPage> {
     final result = await showAppSheet<String>(
       context,
       builder: (ctx) {
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.lg,
-            AppSpace.sm,
-            AppSpace.lg,
-            AppSpace.xl,
-          ),
-          itemBuilder: (context, index) {
-            if (index == locations.length) {
-              return ListTile(
-                leading: const Icon(Icons.folder_open_rounded),
-                title: const Text(
-                  'Pick a folder from device…',
-                  style: TextStyle(fontWeight: FontWeight.w500),
+        const tilePadding = EdgeInsets.symmetric(horizontal: AppSpace.lg);
+        return ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: AppSpace.xl),
+          children: [
+            const AppSheetHeader(title: 'Storage location'),
+            for (final location in locations)
+              ListTile(
+                contentPadding: tilePadding,
+                title: Text(location.label),
+                subtitle: Text(
+                  location.path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: const Text('Browse internal storage'),
-                onTap: () => Navigator.pop(ctx, '__picker__'),
-              );
-            }
-            final location = locations[index];
-            final isSelected = currentPath == location.path;
-            return ListTile(
-              title: Text(location.label),
-              subtitle: Text(
-                location.path,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                trailing: currentPath == location.path
+                    ? const Icon(Icons.check_rounded)
+                    : null,
+                onTap: () => Navigator.pop(ctx, location.path),
               ),
-              trailing: isSelected ? const Icon(Icons.check_rounded) : null,
-              onTap: () => Navigator.pop(ctx, location.path),
-            );
-          },
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemCount: locations.length + 1,
+            ListTile(
+              contentPadding: tilePadding,
+              leading: const Icon(Icons.folder_open_rounded),
+              title: const Text('Pick a folder from device…'),
+              subtitle: const Text('Browse internal storage'),
+              onTap: () => Navigator.pop(ctx, '__picker__'),
+            ),
+          ],
         );
       },
     );
@@ -596,9 +470,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('Current: $oldPath'),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: AppSpace.xs),
                     Text('New:    $newPath'),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: AppSpace.lg),
                     CheckboxListTile(
                       title: const Text('Copy profile data to new location'),
                       subtitle: const Text(
@@ -620,7 +494,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ? (v) => setDialogState(() => deleteOld = v ?? false)
                           : null,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpace.md),
                     Text(
                       'The app will restart for changes to take effect.',
                       style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
@@ -677,9 +551,8 @@ class _SettingsPageState extends State<SettingsPage> {
     await setGlobalStoragePath(path);
     if (!context.mounted) return;
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Restarting…')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Restarting…')));
     await Future.delayed(const Duration(milliseconds: 800));
     await SystemNavigator.pop();
   }
@@ -726,17 +599,22 @@ class _SettingsPageState extends State<SettingsPage> {
       context,
       builder: (sheetContext) => ListView(
         shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: AppSpace.lg),
         children: [
+          const AppSheetHeader(title: 'Calendar'),
           ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
             leading: const Icon(Icons.auto_awesome_outlined),
             title: const Text('Default writable calendar'),
             subtitle: const Text('Use Android primary calendar when possible'),
             onTap: () =>
                 Navigator.pop(sheetContext, const _CalendarChoice.useDefault()),
           ),
-          const Divider(height: 1),
           for (final calendar in calendars)
             ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.lg,
+              ),
               title: Text(calendar.name),
               subtitle: Text(
                 [
@@ -768,29 +646,28 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _chooseCalendarReminder(BuildContext context) async {
     final profileState = context.read<ProfileState>();
     final current = profileState.currentProfile?.calendarReminderMinutes;
-    final selected = await showDialog<int>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Calendar Reminder'),
+    const tilePadding = EdgeInsets.symmetric(horizontal: AppSpace.lg);
+    final selected = await showAppSheet<int>(
+      context,
+      // A list, not a Column: seven options can outgrow the default sheet
+      // height on short screens, so it has to be able to scroll.
+      builder: (sheetContext) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: AppSpace.lg),
         children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(dialogContext, -1),
-            child: Row(
-              children: [
-                const Expanded(child: Text('No reminder')),
-                if (current == null) const Icon(Icons.check),
-              ],
-            ),
+          const AppSheetHeader(title: 'Calendar reminder'),
+          ListTile(
+            contentPadding: tilePadding,
+            title: const Text('No reminder'),
+            trailing: current == null ? const Icon(Icons.check) : null,
+            onTap: () => Navigator.pop(sheetContext, -1),
           ),
           for (final minutes in const [0, 5, 10, 15, 30, 60])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext, minutes),
-              child: Row(
-                children: [
-                  Expanded(child: Text(_formatReminder(minutes))),
-                  if (current == minutes) const Icon(Icons.check),
-                ],
-              ),
+            ListTile(
+              contentPadding: tilePadding,
+              title: Text(_formatReminder(minutes)),
+              trailing: current == minutes ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(sheetContext, minutes),
             ),
         ],
       ),
@@ -942,9 +819,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _editRecurrenceLimit(BuildContext context) async {
     final current = context.read<TaskState>().recurrenceLimit;
-    final result = await showDialog<int>(
-      context: context,
-      builder: (_) => _RecurrenceLimitDialog(currentValue: current),
+    final result = await showAppSheet<int>(
+      context,
+      scrollControlled: true,
+      builder: (_) => RecurrenceLimitSheet(currentValue: current),
     );
     if (result == null || !context.mounted) return;
     await context.read<ProfileState>().setRecurrenceLimitForCurrentProfile(
@@ -974,16 +852,19 @@ class _CalendarChoice {
   const _CalendarChoice.selected(this.calendar);
 }
 
-class _RecurrenceLimitDialog extends StatefulWidget {
-  const _RecurrenceLimitDialog({required this.currentValue});
+/// Edits the recurring-instance limit. Pops with the new limit, or `null` on
+/// cancel; Save stays disabled until the text is a whole number from 0 to 128.
+@visibleForTesting
+class RecurrenceLimitSheet extends StatefulWidget {
+  const RecurrenceLimitSheet({super.key, required this.currentValue});
 
   final int currentValue;
 
   @override
-  State<_RecurrenceLimitDialog> createState() => _RecurrenceLimitDialogState();
+  State<RecurrenceLimitSheet> createState() => _RecurrenceLimitSheetState();
 }
 
-class _RecurrenceLimitDialogState extends State<_RecurrenceLimitDialog> {
+class _RecurrenceLimitSheetState extends State<RecurrenceLimitSheet> {
   late final TextEditingController _controller;
 
   @override
@@ -998,32 +879,59 @@ class _RecurrenceLimitDialogState extends State<_RecurrenceLimitDialog> {
     super.dispose();
   }
 
+  static int? _parse(String text) {
+    final parsed = int.tryParse(text.trim());
+    if (parsed == null || parsed < 0 || parsed > 128) return null;
+    return parsed;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Recurring instances ahead'),
-      content: TextField(
-        controller: _controller,
-        keyboardType: TextInputType.number,
-        decoration: const InputDecoration(
-          labelText: 'Limit (0-128, 0 = Off)',
-          border: OutlineInputBorder(),
-          isDense: true,
-        ),
-        autofocus: true,
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final parsed = int.tryParse(_controller.text);
-            if (parsed == null || parsed < 0 || parsed > 128) return;
-            Navigator.pop(context, parsed);
+    final theme = Theme.of(context);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _controller,
+          builder: (context, value, _) {
+            final parsed = _parse(value.text);
+            return AppSheetActionBar(
+              title: 'Recurring instances',
+              onCancel: () => Navigator.pop(context),
+              actionLabel: 'Save',
+              onAction: parsed == null
+                  ? null
+                  : () => Navigator.pop(context, parsed),
+            );
           },
-          child: const Text('Save'),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.md,
+            AppSpace.lg,
+            AppSpace.xl,
+          ),
+          // Matches the task editor's borderless description field.
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            style: theme.textTheme.titleLarge,
+            decoration: const InputDecoration(
+              helperText: '0–128, 0 turns generation off',
+              isCollapsed: true,
+              filled: false,
+              contentPadding: EdgeInsets.zero,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
+              errorBorder: InputBorder.none,
+              focusedErrorBorder: InputBorder.none,
+            ),
+          ),
         ),
       ],
     );
