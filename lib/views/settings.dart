@@ -851,29 +851,10 @@ class _CalendarChoice {
 /// Edits the recurring-instance limit. Pops with the new limit, or `null` on
 /// cancel; Save stays disabled until the text is a whole number from 0 to 128.
 @visibleForTesting
-class RecurrenceLimitSheet extends StatefulWidget {
+class RecurrenceLimitSheet extends StatelessWidget {
   const RecurrenceLimitSheet({super.key, required this.currentValue});
 
   final int currentValue;
-
-  @override
-  State<RecurrenceLimitSheet> createState() => _RecurrenceLimitSheetState();
-}
-
-class _RecurrenceLimitSheetState extends State<RecurrenceLimitSheet> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.currentValue.toString());
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
 
   static int? _parse(String text) {
     final parsed = int.tryParse(text.trim());
@@ -883,53 +864,13 @@ class _RecurrenceLimitSheetState extends State<RecurrenceLimitSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _controller,
-          builder: (context, value, _) {
-            final parsed = _parse(value.text);
-            return AppSheetActionBar(
-              title: 'Recurring instances',
-              onCancel: () => Navigator.pop(context),
-              actionLabel: 'Save',
-              onAction: parsed == null
-                  ? null
-                  : () => Navigator.pop(context, parsed),
-            );
-          },
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.lg,
-            AppSpace.md,
-            AppSpace.lg,
-            AppSpace.xl,
-          ),
-          // Matches the task editor's borderless description field.
-          child: TextField(
-            controller: _controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            style: theme.textTheme.titleLarge,
-            decoration: const InputDecoration(
-              helperText: '0–128, 0 turns generation off',
-              isCollapsed: true,
-              filled: false,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              disabledBorder: InputBorder.none,
-              errorBorder: InputBorder.none,
-              focusedErrorBorder: InputBorder.none,
-            ),
-          ),
-        ),
-      ],
+    return AppTextInputSheet<int>(
+      title: 'Recurring instances',
+      initialText: '$currentValue',
+      parse: _parse,
+      helperText: '0–128, 0 turns generation off',
+      keyboardType: TextInputType.number,
     );
   }
 }
+

@@ -202,10 +202,13 @@ class _Tab extends StatelessWidget {
     final newName = await showAppSheet<String>(
       context,
       scrollControlled: true,
-      builder: (_) => _TabNameSheet(
+      builder: (_) => AppTextInputSheet<String>(
         title: 'Rename tab',
-        actionLabel: 'Save',
-        initialName: tab.name,
+        initialText: tab.name,
+        selectAll: true,
+        parse: nonBlankText,
+        hintText: 'Tab name',
+        textCapitalization: TextCapitalization.words,
       ),
     );
 
@@ -241,109 +244,17 @@ class _AddTabButton extends StatelessWidget {
     final name = await showAppSheet<String>(
       context,
       scrollControlled: true,
-      builder: (_) => const _TabNameSheet(
+      builder: (_) => const AppTextInputSheet<String>(
         title: 'New tab',
         actionLabel: 'Create',
-        hint: 'e.g. Work, Errands',
+        parse: nonBlankText,
+        hintText: 'e.g. Work, Errands',
+        textCapitalization: TextCapitalization.words,
       ),
     );
 
     if (name != null && name.isNotEmpty) {
       onNewTabCreated(name);
     }
-  }
-}
-
-/// Name entry for a new or renamed tab. Pops with the trimmed name, or `null`
-/// on cancel; the action stays disabled while the name is blank.
-class _TabNameSheet extends StatefulWidget {
-  const _TabNameSheet({
-    required this.title,
-    required this.actionLabel,
-    this.initialName = '',
-    this.hint = 'Tab name',
-  });
-
-  final String title;
-  final String actionLabel;
-  final String initialName;
-  final String hint;
-
-  @override
-  State<_TabNameSheet> createState() => _TabNameSheetState();
-}
-
-class _TabNameSheetState extends State<_TabNameSheet> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialName);
-    if (widget.initialName.isNotEmpty) {
-      _controller.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: _controller.text.length,
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _save(String value) {
-    final name = value.trim();
-    if (name.isEmpty) return;
-    Navigator.pop(context, name);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _controller,
-          builder: (context, value, _) => AppSheetActionBar(
-            title: widget.title,
-            onCancel: () => Navigator.pop(context),
-            actionLabel: widget.actionLabel,
-            onAction: value.text.trim().isEmpty
-                ? null
-                : () => _save(value.text),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(AppSpace.lg),
-          // Matches the task editor's description field.
-          child: TextField(
-            controller: _controller,
-            autofocus: true,
-            maxLines: 1,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.done,
-            style: theme.textTheme.titleLarge,
-            onSubmitted: _save,
-            decoration: InputDecoration(
-              hintText: widget.hint,
-              isCollapsed: true,
-              filled: false,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              disabledBorder: InputBorder.none,
-              errorBorder: InputBorder.none,
-              focusedErrorBorder: InputBorder.none,
-            ),
-          ),
-        ),
-      ],
-    );
   }
 }

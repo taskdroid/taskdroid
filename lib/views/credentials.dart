@@ -673,8 +673,12 @@ class _CredentialsPageState extends State<CredentialsPage> {
     final newValue = await showAppSheet<String>(
       context,
       scrollControlled: true,
-      builder: (_) =>
-          _ConfigValueSheet(configKey: key, currentValue: currentValue),
+      builder: (_) => AppTextInputSheet<String>(
+        title: 'Edit value',
+        caption: key,
+        initialText: currentValue,
+        parse: (text) => text,
+      ),
     );
 
     if (newValue != null && newValue != currentValue) {
@@ -892,93 +896,6 @@ class _CredentialsPageState extends State<CredentialsPage> {
 }
 
 /// The borderless field style shared with the task editor's description.
-const _borderlessDecoration = InputDecoration(
-  isCollapsed: true,
-  filled: false,
-  contentPadding: EdgeInsets.zero,
-  border: InputBorder.none,
-  enabledBorder: InputBorder.none,
-  focusedBorder: InputBorder.none,
-  disabledBorder: InputBorder.none,
-  errorBorder: InputBorder.none,
-  focusedErrorBorder: InputBorder.none,
-);
-
-/// Edits one config value. Pops with the new text, or `null` on cancel.
-class _ConfigValueSheet extends StatefulWidget {
-  const _ConfigValueSheet({
-    required this.configKey,
-    required this.currentValue,
-  });
-
-  final String configKey;
-  final String currentValue;
-
-  @override
-  State<_ConfigValueSheet> createState() => _ConfigValueSheetState();
-}
-
-class _ConfigValueSheetState extends State<_ConfigValueSheet> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.currentValue);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppSheetActionBar(
-          title: 'Edit value',
-          onCancel: () => Navigator.pop(context),
-          actionLabel: 'Save',
-          onAction: () => Navigator.pop(context, _controller.text),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.lg,
-            AppSpace.sm,
-            AppSpace.lg,
-            AppSpace.xl,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                widget.configKey,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontFamily: 'monospace',
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: AppSpace.md),
-              TextField(
-                controller: _controller,
-                autofocus: true,
-                style: theme.textTheme.titleLarge,
-                decoration: _borderlessDecoration,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// Edits the raw taskrc. Pops with the new content, or `null` on cancel.
 class _RawConfigEditorSheet extends StatefulWidget {
   const _RawConfigEditorSheet({required this.initialContent});

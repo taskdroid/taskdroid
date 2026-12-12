@@ -204,3 +204,157 @@ class AppSheetHeader extends StatelessWidget {
     );
   }
 }
+
+/// Borderless, unfilled and unpadded: for a sheet's main text field, where
+/// the sheet itself is the field.
+const appBorderlessInputDecoration = InputDecoration(
+  isCollapsed: true,
+  filled: false,
+  contentPadding: EdgeInsets.zero,
+  border: InputBorder.none,
+  enabledBorder: InputBorder.none,
+  focusedBorder: InputBorder.none,
+  disabledBorder: InputBorder.none,
+  errorBorder: InputBorder.none,
+  focusedErrorBorder: InputBorder.none,
+);
+
+/// The trimmed [text], or `null` when it is blank: a [AppTextInputSheet.parse]
+/// for sheets that need some text.
+String? nonBlankText(String text) {
+  final trimmed = text.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+/// A form sheet with one large borderless text field.
+///
+/// Pops with what [parse] returns for the text, or `null` on cancel. While
+/// [parse] returns `null` the action stays disabled.
+class AppTextInputSheet<T extends Object> extends StatefulWidget {
+  const AppTextInputSheet({
+    super.key,
+    required this.title,
+    required this.parse,
+    this.actionLabel = 'Save',
+    this.initialText = '',
+    this.selectAll = false,
+    this.caption,
+    this.hintText,
+    this.helperText,
+    this.keyboardType,
+    this.textCapitalization = TextCapitalization.none,
+    this.lines = 1,
+  });
+
+  final String title;
+  final T? Function(String text) parse;
+  final String actionLabel;
+  final String initialText;
+
+  /// Selects [initialText] so typing replaces it.
+  final bool selectAll;
+
+  /// Small monospace text above the field, such as the key being edited.
+  final String? caption;
+  final String? hintText;
+  final String? helperText;
+  final TextInputType? keyboardType;
+  final TextCapitalization textCapitalization;
+  final int lines;
+
+  @override
+  State<AppTextInputSheet<T>> createState() => _AppTextInputSheetState<T>();
+}
+
+class _AppTextInputSheetState<T extends Object>
+    extends State<AppTextInputSheet<T>> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialText,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.selectAll) {
+      _controller.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _controller.text.length,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit(String text) {
+    final value = widget.parse(text);
+    if (value != null) Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final caption = widget.caption;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _controller,
+          builder: (context, value, _) => AppSheetActionBar(
+            title: widget.title,
+            onCancel: () => Navigator.pop(context),
+            actionLabel: widget.actionLabel,
+            onAction: widget.parse(value.text) == null
+                ? null
+                : () => _submit(value.text),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.md,
+            AppSpace.lg,
+            AppSpace.xl,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (caption != null) ...[
+                Text(
+                  caption,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: AppSpace.md),
+              ],
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                minLines: widget.lines,
+                maxLines: widget.lines,
+                keyboardType: widget.keyboardType,
+                textCapitalization: widget.textCapitalization,
+                textInputAction: widget.lines == 1
+                    ? TextInputAction.done
+                    : null,
+                onSubmitted: widget.lines == 1 ? _submit : null,
+                style: theme.textTheme.titleLarge,
+                decoration: appBorderlessInputDecoration.copyWith(
+                  hintText: widget.hintText,
+                  helperText: widget.helperText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -836,7 +836,13 @@ class _NotesSection extends StatelessWidget {
     final result = await showAppSheet<String>(
       context,
       scrollControlled: true,
-      builder: (_) => const _AddNoteSheet(),
+      builder: (_) => const AppTextInputSheet<String>(
+        title: 'Add Note',
+        parse: nonBlankText,
+        hintText: 'Enter your note...',
+        textCapitalization: TextCapitalization.sentences,
+        lines: 3,
+      ),
     );
 
     if (result != null && result.isNotEmpty && context.mounted) {
@@ -853,75 +859,6 @@ class _NotesSection extends StatelessWidget {
             .showSnackBar(SnackBar(content: Text(error)));
       }
     }
-  }
-}
-
-/// Pops with the trimmed note text, or `null` on cancel.
-class _AddNoteSheet extends StatefulWidget {
-  const _AddNoteSheet();
-
-  @override
-  State<_AddNoteSheet> createState() => _AddNoteSheetState();
-}
-
-class _AddNoteSheetState extends State<_AddNoteSheet> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _controller,
-          builder: (context, value, _) => AppSheetActionBar(
-            title: 'Add Note',
-            onCancel: () => Navigator.pop(context),
-            actionLabel: 'Save',
-            onAction: value.text.trim().isEmpty
-                ? null
-                : () => Navigator.pop(context, value.text.trim()),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.lg,
-            AppSpace.md,
-            AppSpace.lg,
-            AppSpace.xl,
-          ),
-          // Matches the task editor's description field.
-          child: TextField(
-            controller: _controller,
-            autofocus: true,
-            minLines: 3,
-            maxLines: 3,
-            textCapitalization: TextCapitalization.sentences,
-            style: theme.textTheme.titleLarge,
-            decoration: const InputDecoration(
-              hintText: 'Enter your note...',
-              isCollapsed: true,
-              filled: false,
-              contentPadding: EdgeInsets.zero,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              disabledBorder: InputBorder.none,
-              errorBorder: InputBorder.none,
-              focusedErrorBorder: InputBorder.none,
-            ),
-          ),
-        ),
-      ],
-    );
   }
 }
 

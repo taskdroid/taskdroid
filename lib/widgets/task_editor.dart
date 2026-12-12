@@ -432,17 +432,8 @@ class _TaskEditorState extends State<TaskEditor> {
                   // the task is created from the action bar.
                   textInputAction: TextInputAction.done,
                   style: theme.textTheme.titleLarge,
-                  decoration: const InputDecoration(
+                  decoration: appBorderlessInputDecoration.copyWith(
                     hintText: 'What needs doing?',
-                    isCollapsed: true,
-                    filled: false,
-                    contentPadding: EdgeInsets.zero,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
                   ),
                 ),
                 const SizedBox(height: AppSpace.lg),
