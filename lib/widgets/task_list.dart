@@ -7,18 +7,31 @@ import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/views/task_detail.dart';
 
-class TaskList extends StatelessWidget {
-  const TaskList({super.key, required this.tasks});
+class TaskListView extends StatelessWidget {
+  const TaskListView({super.key, required this.tasks, required this.onRefresh});
 
   final List<TaskView> tasks;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-      itemCount: tasks.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, index) => TaskListItem(task: tasks[index]),
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) => Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: TaskListItem(task: tasks[index]),
+              ),
+              childCount: tasks.length,
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 120)),
+        ],
+      ),
     );
   }
 }

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/services/task_query_autocomplete.dart';
 import 'package:taskdroid/services/task_query_language.dart';
-import 'package:taskdroid/views/home.dart';
+import 'package:taskdroid/widgets/task_search_row.dart';
 
 void main() {
   group('Task query autocomplete', () {

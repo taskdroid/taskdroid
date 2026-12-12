@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/providers/app_state.dart';
 import 'package:taskdroid/services/task_query_language.dart';
-import 'package:taskdroid/views/home.dart';
+import 'package:taskdroid/widgets/task_search_row.dart';
 
 import 'test_theme.dart';
 
