@@ -139,4 +139,25 @@ void main() {
 
     expect(appState.isDarkTheme, isTrue);
   });
+
+  testWidgets('a dark system theme is applied before anything is picked', (
+    tester,
+  ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    final appState = await _pumpOnboarding(tester);
+    expect(appState.isDarkTheme, isTrue);
+
+    // A saved choice wins over the system.
+    SharedPreferences.setMockInitialValues({'dark_theme_enabled': false});
+    final saved = AppState();
+    await tester.runAsync(() async {
+      for (var i = 0; !saved.isLoaded; i++) {
+        if (i == 400) fail('preferences did not load within 2 s');
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    });
+    expect(saved.isDarkTheme, isFalse);
+  });
 }

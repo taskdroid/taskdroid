@@ -34,9 +34,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   // 2 - welcome
 
-  // 3 - theme
-  bool _darkTheme = false;
-
   // 4 - calendar
   bool _calendarSync = false;
   bool _requestingCalendar = false;
@@ -50,14 +47,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
   String? _serverTestResult;
 
   @override
-  void initState() {
-    super.initState();
-    _darkTheme =
-        WidgetsBinding.instance.platformDispatcher.platformBrightness ==
-        Brightness.dark;
-  }
-
-  @override
   void dispose() {
     _pageController.dispose();
     _nameController.dispose();
@@ -67,24 +56,31 @@ class _OnboardingPageState extends State<OnboardingPage> {
     super.dispose();
   }
 
-  void _nextPage() {
-    if (_currentStep == 0) {
-      if (_nameFormKey.currentState?.validate() != true) return;
-    }
-    if (_currentStep < _totalSteps - 1) {
-      _pageController.nextPage(
-        duration: AppMotion.of(context, AppMotion.slow),
+  void _goToPage(int page) {
+    final duration = AppMotion.of(context, AppMotion.slow);
+    if (duration == Duration.zero) {
+      _pageController.jumpToPage(page);
+    } else {
+      _pageController.animateToPage(
+        page,
+        duration: duration,
         curve: AppMotion.standard,
       );
     }
   }
 
+  void _nextPage() {
+    if (_currentStep == 0) {
+      if (_nameFormKey.currentState?.validate() != true) return;
+    }
+    if (_currentStep < _totalSteps - 1) {
+      _goToPage(_currentStep + 1);
+    }
+  }
+
   void _prevPage() {
     if (_currentStep > 0) {
-      _pageController.previousPage(
-        duration: AppMotion.of(context, AppMotion.slow),
-        curve: AppMotion.standard,
-      );
+      _goToPage(_currentStep - 1);
     }
   }
 
@@ -95,11 +91,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      _pageController.animateToPage(
-        0,
-        duration: AppMotion.of(context, AppMotion.slow),
-        curve: AppMotion.standard,
-      );
+      _goToPage(0);
       return;
     }
 
@@ -126,11 +118,18 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
 
     final profileState = context.read<ProfileState>();
-    await profileState.addProfile(profile);
-    await profileState.setCurrentProfile(profile.id);
-
-    if (mounted) {
-      widget.onComplete();
+    try {
+      await profileState.addProfile(profile);
+      await profileState.setCurrentProfile(profile.id);
+      if (mounted) {
+        widget.onComplete();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isCreating = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to create profile: $e')),
+      );
     }
   }
 
@@ -221,12 +220,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             }
             final trimmed = value.trim();
             final profiles = context.read<ProfileState>().profiles;
-            final hasDuplicate =
-                profiles.any(
-                  (p) => p.name.toLowerCase() == trimmed.toLowerCase(),
-                ) ||
-                profileNameCollides(trimmed, profiles);
-            if (hasDuplicate) {
+            if (profileNameCollides(trimmed, profiles)) {
               return 'A profile with this name already exists';
             }
             return null;
@@ -333,6 +327,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   }
 
   Widget _buildThemeStep(ThemeData theme) {
+    final appState = context.watch<AppState>();
     return _Step(
       icon: Icons.palette_outlined,
       title: 'Choose your theme',
@@ -344,11 +339,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
               theme,
               'Light',
               Icons.light_mode,
-              !_darkTheme,
-              () {
-                setState(() => _darkTheme = false);
-                context.read<AppState>().setDarkTheme(false);
-              },
+              !appState.isDarkTheme,
+              () => appState.setDarkTheme(false),
             ),
           ),
           const SizedBox(width: AppSpace.lg),
@@ -357,11 +349,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
               theme,
               'Dark',
               Icons.dark_mode,
-              _darkTheme,
-              () {
-                setState(() => _darkTheme = true);
-                context.read<AppState>().setDarkTheme(true);
-              },
+              appState.isDarkTheme,
+              () => appState.setDarkTheme(true),
             ),
           ),
         ],
@@ -436,14 +425,29 @@ class _OnboardingPageState extends State<OnboardingPage> {
               : (value) async {
                   if (value) {
                     setState(() => _requestingCalendar = true);
-                    final service = CalendarService();
-                    final hasPermission = await service.requestPermissions();
+                    bool hasPermission = false;
+                    Object? error;
+                    try {
+                      final service = CalendarService();
+                      hasPermission = await service.requestPermissions();
+                    } catch (e) {
+                      error = e;
+                    } finally {
+                      if (mounted) {
+                        setState(() {
+                          _requestingCalendar = false;
+                          _calendarSync = hasPermission;
+                        });
+                      }
+                    }
                     if (!mounted) return;
-                    setState(() {
-                      _requestingCalendar = false;
-                      _calendarSync = hasPermission;
-                    });
-                    if (!hasPermission) {
+                    if (error != null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Calendar permission failed: $error'),
+                        ),
+                      );
+                    } else if (!hasPermission) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
@@ -490,12 +494,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 hintText: '123e4567-e89b-12d3-a456-426614174000',
               ),
               validator: (value) {
-                if (value != null && value.isNotEmpty) {
+                final trimmed = value?.trim() ?? '';
+                if (trimmed.isNotEmpty) {
                   final uuidRegex = RegExp(
                     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
                     caseSensitive: false,
                   );
-                  if (!uuidRegex.hasMatch(value)) {
+                  if (!uuidRegex.hasMatch(trimmed)) {
                     return 'Enter a valid UUID';
                   }
                 }

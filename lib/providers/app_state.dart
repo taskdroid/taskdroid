@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum SwipeAction { none, markDone, delete }
@@ -11,8 +11,14 @@ class AppState extends ChangeNotifier {
   static const String _keyShowTagProjectFilters = 'show_tag_project_filters';
   static const String trustUserCertsKey = 'trust_user_certs';
 
-  bool _isDarkTheme = false;
+  /// Follows the system until the user picks a theme, so a phone in dark
+  /// mode starts dark from the first frame of onboarding.
+  bool _isDarkTheme = _systemIsDark();
   bool get isDarkTheme => _isDarkTheme;
+
+  static bool _systemIsDark() =>
+      WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+      Brightness.dark;
 
   bool _syncOnStart = false;
   bool get syncOnStart => _syncOnStart;
@@ -38,7 +44,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _loadPreferences() async {
     final prefs = await SharedPreferences.getInstance();
-    _isDarkTheme = prefs.getBool(_keyDarkTheme) ?? false;
+    _isDarkTheme = prefs.getBool(_keyDarkTheme) ?? _systemIsDark();
     _syncOnStart = prefs.getBool(_keySyncOnStart) ?? false;
     _trustUserCerts = prefs.getBool(trustUserCertsKey) ?? false;
     _showTagProjectFilters = prefs.getBool(_keyShowTagProjectFilters) ?? true;
