@@ -79,15 +79,18 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  void _doInitialProfileLoad() {
+  Future<void> _doInitialProfileLoad() async {
+    if (!mounted) return;
     final profileState = context.read<ProfileState>();
     final taskState = context.read<TaskState>();
     final appState = context.read<AppState>();
 
-    if (profileState.currentProfile != null) {
-      taskState.loadProfile(profileState.currentProfile!);
+    final profile = profileState.currentProfile;
+    if (profile != null) {
       _lastProfileId = profileState.currentProfileId;
       _hasAttemptedSyncOnStart = false;
+      await taskState.loadProfile(profile);
+      if (!mounted) return;
       _handleSyncOnStart(context, appState, profileState, taskState);
     }
   }
@@ -131,11 +134,11 @@ class _HomePageState extends State<HomePage>
       if (profileState.currentProfile != null) {
         final profile = profileState.currentProfile!;
 
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            taskState.loadProfile(profile);
-            _handleSyncOnStart(context, appState, profileState, taskState);
-          }
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) return;
+          await taskState.loadProfile(profile);
+          if (!context.mounted) return;
+          _handleSyncOnStart(context, appState, profileState, taskState);
         });
       }
     }
@@ -183,6 +186,13 @@ class _HomePageState extends State<HomePage>
     }
 
     final usesExplicitStatusScope = taskState.usesExplicitStatusScope;
+    final hasActiveFilters =
+        taskState.searchQuery.trim().isNotEmpty ||
+        taskState.includeTags.isNotEmpty ||
+        taskState.excludeTags.isNotEmpty ||
+        taskState.includeProjects.isNotEmpty ||
+        taskState.excludeProjects.isNotEmpty;
+    void toggleSearch() => setState(() => _isSearchVisible = !_isSearchVisible);
 
     return Column(
       children: [
@@ -192,17 +202,8 @@ class _HomePageState extends State<HomePage>
           BroadResultsBar(
             resultCount: taskState.filteredTasks.length,
             isSearchVisible: _isSearchVisible,
-            hasActiveFilters:
-                taskState.searchQuery.trim().isNotEmpty ||
-                taskState.includeTags.isNotEmpty ||
-                taskState.excludeTags.isNotEmpty ||
-                taskState.includeProjects.isNotEmpty ||
-                taskState.excludeProjects.isNotEmpty,
-            onToggleSearch: () {
-              setState(() {
-                _isSearchVisible = !_isSearchVisible;
-              });
-            },
+            hasActiveFilters: hasActiveFilters,
+            onToggleSearch: toggleSearch,
           )
         else
           QueueViewRow(
@@ -212,17 +213,8 @@ class _HomePageState extends State<HomePage>
             scheduledCount: taskState.scheduledTasks.length,
             onSelected: taskState.setQueueView,
             isSearchVisible: _isSearchVisible,
-            onToggleSearch: () {
-              setState(() {
-                _isSearchVisible = !_isSearchVisible;
-              });
-            },
-            hasActiveFilters:
-                taskState.searchQuery.trim().isNotEmpty ||
-                taskState.includeTags.isNotEmpty ||
-                taskState.excludeTags.isNotEmpty ||
-                taskState.includeProjects.isNotEmpty ||
-                taskState.excludeProjects.isNotEmpty,
+            onToggleSearch: toggleSearch,
+            hasActiveFilters: hasActiveFilters,
           ),
         SizedBox(
           height: 2,
@@ -370,12 +362,27 @@ class _HomePageState extends State<HomePage>
           icon: const Icon(Icons.check_circle_outline),
           tooltip: 'Mark Done',
           onPressed: () async {
+            final actionableCount = taskState.selectedTaskUuids
+                .where(
+                  (uuid) =>
+                      taskState.findTaskByUuid(uuid)?.isRecurringTemplate !=
+                      true,
+                )
+                .length;
+            if (actionableCount == 0) {
+              showTaskActionSnackBar(
+                context,
+                error: recurringTemplateDoneMessage,
+              );
+              return;
+            }
             final error = await taskState.bulkMarkDone();
             if (!context.mounted) return;
+            final noun = actionableCount == 1 ? 'task' : 'tasks';
             showTaskActionSnackBar(
               context,
               error: error,
-              success: '$count tasks completed',
+              success: '$actionableCount $noun completed',
               onUndo: taskState.undo,
             );
           },
@@ -384,12 +391,28 @@ class _HomePageState extends State<HomePage>
           icon: const Icon(Icons.delete_outline),
           tooltip: 'Delete',
           onPressed: () async {
+            final actionableCount = taskState.selectedTaskUuids
+                .where(
+                  (uuid) =>
+                      taskState.findTaskByUuid(uuid)?.isRecurringTemplate !=
+                      true,
+                )
+                .length;
+            if (actionableCount == 0) {
+              showTaskActionSnackBar(
+                context,
+                error:
+                    'Recurring series templates must be deleted individually.',
+              );
+              return;
+            }
             final error = await taskState.bulkDelete();
             if (!context.mounted) return;
+            final noun = actionableCount == 1 ? 'task' : 'tasks';
             showTaskActionSnackBar(
               context,
               error: error,
-              success: '$count tasks deleted',
+              success: '$actionableCount $noun deleted',
               onUndo: taskState.undo,
             );
           },

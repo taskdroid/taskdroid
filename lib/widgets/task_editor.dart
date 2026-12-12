@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:taskdroid/models/task_dates.dart';
 import 'package:taskdroid/models/task_virtual_flags.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/src/rust/api.dart';
@@ -175,26 +176,6 @@ class _TaskEditorState extends State<TaskEditor> {
     _durationController.dispose();
     _recurrenceController.dispose();
     super.dispose();
-  }
-
-  String _formatDate(DateTime date) {
-    const monthNames = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final hour = date.hour.toString().padLeft(2, '0');
-    final minute = date.minute.toString().padLeft(2, '0');
-    return '${date.day} ${monthNames[date.month - 1]} ${date.year} $hour:$minute';
   }
 
   Future<void> _pickDateTime(
@@ -544,45 +525,32 @@ class _TaskEditorState extends State<TaskEditor> {
     );
   }
 
+  /// A tappable date row: tap picks a date and time, clear unsets it. [set]
+  /// assigns the field and runs inside [setState].
+  AppValueRow _dateRow(
+    String label,
+    DateTime? date,
+    ValueChanged<DateTime?> set,
+  ) => AppValueRow(
+    label: label,
+    value: date == null ? null : formatDateTime(date),
+    onTap: () => _pickDateTime(date, (d) => setState(() => set(d))),
+    onClear: () => setState(() => set(null)),
+  );
+
   Widget _buildTimeline(ThemeData theme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildSectionTitle(theme, 'Timeline'),
         AppSectionCard.rows([
-          AppValueRow(
-            label: 'Due',
-            value: _selectedDueDate == null
-                ? null
-                : _formatDate(_selectedDueDate!),
-            onTap: () => _pickDateTime(
-              _selectedDueDate,
-              (d) => setState(() => _selectedDueDate = d),
-            ),
-            onClear: () => setState(() => _selectedDueDate = null),
+          _dateRow('Due', _selectedDueDate, (d) => _selectedDueDate = d),
+          _dateRow(
+            'Scheduled',
+            _selectedScheduledDate,
+            (d) => _selectedScheduledDate = d,
           ),
-          AppValueRow(
-            label: 'Scheduled',
-            value: _selectedScheduledDate == null
-                ? null
-                : _formatDate(_selectedScheduledDate!),
-            onTap: () => _pickDateTime(
-              _selectedScheduledDate,
-              (d) => setState(() => _selectedScheduledDate = d),
-            ),
-            onClear: () => setState(() => _selectedScheduledDate = null),
-          ),
-          AppValueRow(
-            label: 'Wait',
-            value: _selectedWaitDate == null
-                ? null
-                : _formatDate(_selectedWaitDate!),
-            onTap: () => _pickDateTime(
-              _selectedWaitDate,
-              (d) => setState(() => _selectedWaitDate = d),
-            ),
-            onClear: () => setState(() => _selectedWaitDate = null),
-          ),
+          _dateRow('Wait', _selectedWaitDate, (d) => _selectedWaitDate = d),
         ]),
       ],
     );
@@ -658,16 +626,10 @@ class _TaskEditorState extends State<TaskEditor> {
             ),
             const SizedBox(height: AppSpace.lg),
             AppSectionCard.rows([
-              AppValueRow(
-                label: 'Until',
-                value: _selectedUntilDate == null
-                    ? null
-                    : _formatDate(_selectedUntilDate!),
-                onTap: () => _pickDateTime(
-                  _selectedUntilDate,
-                  (d) => setState(() => _selectedUntilDate = d),
-                ),
-                onClear: () => setState(() => _selectedUntilDate = null),
+              _dateRow(
+                'Until',
+                _selectedUntilDate,
+                (d) => _selectedUntilDate = d,
               ),
             ]),
           ],

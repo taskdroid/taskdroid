@@ -35,7 +35,7 @@ String formatTaskDate(String iso, {DateTime? now}) {
         : '';
 
     if (target == today) return 'Today$timeSuffix';
-    if (target == today.add(const Duration(days: 1))) {
+    if (target == DateTime(current.year, current.month, current.day + 1)) {
       return 'Tomorrow$timeSuffix';
     }
 
@@ -51,14 +51,18 @@ String formatTaskDate(String iso, {DateTime? now}) {
   }
 }
 
-/// Formats an ISO-8601 date in full for the task detail screen:
-/// `17 Nov 2026 09:05`, always with the year and time. Unparseable input is
-/// returned as-is.
+/// Formats [date] in full, as given: `17 Nov 2026 09:05`, always with the
+/// year and time.
+String formatDateTime(DateTime date) {
+  final m = _monthNames[date.month - 1];
+  return "${date.day} $m ${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}";
+}
+
+/// Formats an ISO-8601 date in full, in local time, for the task detail
+/// screen; see [formatDateTime]. Unparseable input is returned as-is.
 String formatTaskDateTime(String iso) {
   try {
-    final date = DateTime.parse(iso).toLocal();
-    final m = _monthNames[date.month - 1];
-    return "${date.day} $m ${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}";
+    return formatDateTime(DateTime.parse(iso).toLocal());
   } catch (_) {
     return iso;
   }
