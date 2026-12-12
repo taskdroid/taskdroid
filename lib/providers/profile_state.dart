@@ -17,14 +17,8 @@ class ProfileState extends ChangeNotifier {
   List<Profile> get profiles => _profiles;
   String? get currentProfileId => _currentProfileId;
 
-  Profile? get currentProfile {
-    if (_currentProfileId == null) return null;
-    try {
-      return _profiles.firstWhere((p) => p.id == _currentProfileId);
-    } catch (_) {
-      return null;
-    }
-  }
+  Profile? get currentProfile =>
+      _profiles.where((p) => p.id == _currentProfileId).firstOrNull;
 
   ProfileState() {
     _loadProfiles();
@@ -66,48 +60,37 @@ class ProfileState extends ChangeNotifier {
     return true;
   }
 
-  Future<void> setCalendarSyncForCurrentProfile(bool enabled) async {
+  Future<void> _updateCurrentProfile(Profile Function(Profile) update) async {
     final profile = currentProfile;
-    if (profile != null) {
-      final updated = profile.copyWith(calendarSync: enabled);
-      await updateProfile(updated);
-    }
+    if (profile != null) await updateProfile(update(profile));
   }
+
+  Future<void> setCalendarSyncForCurrentProfile(bool enabled) =>
+      _updateCurrentProfile((p) => p.copyWith(calendarSync: enabled));
 
   Future<void> setCalendarForCurrentProfile({
     required int? calendarId,
     required String? calendarName,
-  }) async {
-    final profile = currentProfile;
-    if (profile != null) {
-      final updated = profile.copyWith(
-        calendarId: calendarId,
-        calendarName: calendarName,
-        clearCalendar: calendarId == null,
-      );
-      await updateProfile(updated);
-    }
-  }
+  }) => _updateCurrentProfile(
+    (p) => p.copyWith(
+      calendarId: calendarId,
+      calendarName: calendarName,
+      clearCalendar: calendarId == null,
+    ),
+  );
 
-  Future<void> setCalendarReminderForCurrentProfile(int? minutes) async {
-    final profile = currentProfile;
-    if (profile != null) {
-      final updated = profile.copyWith(
-        calendarReminderMinutes: minutes,
-        clearCalendarReminder: minutes == null,
+  Future<void> setCalendarReminderForCurrentProfile(int? minutes) =>
+      _updateCurrentProfile(
+        (p) => p.copyWith(
+          calendarReminderMinutes: minutes,
+          clearCalendarReminder: minutes == null,
+        ),
       );
-      await updateProfile(updated);
-    }
-  }
 
-  Future<void> setRecurrenceLimitForCurrentProfile(int limit) async {
-    final profile = currentProfile;
-    if (profile != null) {
-      final normalized = limit < 0 ? 0 : limit;
-      final updated = profile.copyWith(recurrenceLimit: normalized);
-      await updateProfile(updated);
-    }
-  }
+  Future<void> setRecurrenceLimitForCurrentProfile(int limit) =>
+      _updateCurrentProfile(
+        (p) => p.copyWith(recurrenceLimit: limit < 0 ? 0 : limit),
+      );
 
   Future<void> deleteProfile(String profileId) async {
     await _deleteProfileDatabase(profileId);
