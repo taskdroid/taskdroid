@@ -4,38 +4,28 @@ import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 
-Future<void> showTagFilterSheet(
-  BuildContext context,
-  TaskState taskState,
-) async {
-  await showIncludeExcludeFilterSheet<String>(
+Future<void> showTagFilterSheet(BuildContext context, TaskState taskState) {
+  return _showIncludeExcludeFilterSheet(
     context,
     'Filter by Tags',
     taskState.allTags,
     initialInclude: taskState.includeTags,
     initialExclude: taskState.excludeTags,
     initialMode: taskState.tagMatchMode,
-    modeLabel: 'Match mode',
-    itemLabel: (tag) => tag,
     onApply: (include, exclude, mode) {
       taskState.setTagFilters(include: include, exclude: exclude, mode: mode);
     },
   );
 }
 
-Future<void> showProjectFilterSheet(
-  BuildContext context,
-  TaskState taskState,
-) async {
-  await showIncludeExcludeFilterSheet<String>(
+Future<void> showProjectFilterSheet(BuildContext context, TaskState taskState) {
+  return _showIncludeExcludeFilterSheet(
     context,
     'Filter by Projects',
     taskState.allProjects,
     initialInclude: taskState.includeProjects,
     initialExclude: taskState.excludeProjects,
     initialMode: taskState.projectMatchMode,
-    modeLabel: 'Match mode',
-    itemLabel: (project) => project,
     onApply: (include, exclude, mode) {
       taskState.setProjectFilters(
         include: include,
@@ -46,26 +36,21 @@ Future<void> showProjectFilterSheet(
   );
 }
 
-Future<void> showIncludeExcludeFilterSheet<T>(
+Future<void> _showIncludeExcludeFilterSheet(
   BuildContext context,
   String title,
-  Set<T> allItems, {
-  required Set<T> initialInclude,
-  required Set<T> initialExclude,
+  Set<String> allItems, {
+  required Set<String> initialInclude,
+  required Set<String> initialExclude,
   required FilterMatchMode initialMode,
-  required String modeLabel,
-  bool enableModeToggle = true,
-  required String Function(T) itemLabel,
-  required void Function(Set<T>, Set<T>, FilterMatchMode) onApply,
-}) async {
+  required void Function(Set<String>, Set<String>, FilterMatchMode) onApply,
+}) {
   final theme = Theme.of(context);
-  final include = Set<T>.from(initialInclude);
-  final exclude = Set<T>.from(initialExclude);
+  final include = Set<String>.from(initialInclude);
+  final exclude = Set<String>.from(initialExclude);
   final sortedItems = allItems.toList()
-    ..sort(
-      (a, b) => itemLabel(a).toLowerCase().compareTo(itemLabel(b).toLowerCase()),
-    );
-  final applied = await showAppSheet<_IncludeExcludeSelection<T>>(
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return showAppSheet<void>(
     context,
     scrollControlled: true,
     builder: (context) {
@@ -73,15 +58,14 @@ Future<void> showIncludeExcludeFilterSheet<T>(
       var itemSearch = '';
       return StatefulBuilder(
         builder: (context, setModalState) {
-          _FilterSelectionState stateFor(T item) {
+          _FilterSelectionState stateFor(String item) {
             if (include.contains(item)) return _FilterSelectionState.include;
             if (exclude.contains(item)) return _FilterSelectionState.exclude;
             return _FilterSelectionState.none;
           }
 
-          void cycleState(T item) {
-            final current = stateFor(item);
-            switch (current) {
+          void cycleState(String item) {
+            switch (stateFor(item)) {
               case _FilterSelectionState.none:
                 include.add(item);
                 exclude.remove(item);
@@ -95,9 +79,7 @@ Future<void> showIncludeExcludeFilterSheet<T>(
 
           final visibleItems = sortedItems.where((item) {
             if (itemSearch.isEmpty) return true;
-            return itemLabel(
-              item,
-            ).toLowerCase().contains(itemSearch.toLowerCase());
+            return item.toLowerCase().contains(itemSearch.toLowerCase());
           }).toList();
 
           final mediaQuery = MediaQuery.of(context);
@@ -107,18 +89,16 @@ Future<void> showIncludeExcludeFilterSheet<T>(
           );
 
           void apply() {
-            Navigator.pop(
-              context,
-              _IncludeExcludeSelection<T>(
-                include: Set<T>.from(include),
-                exclude: Set<T>.from(exclude),
-                mode: mode,
-              ),
-            );
+            Navigator.pop(context);
+            onApply(include, exclude, mode);
           }
 
           return ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: mediaQuery.size.height * 0.85),
+            constraints: BoxConstraints(
+              maxHeight:
+                  (mediaQuery.size.height - mediaQuery.viewInsets.bottom) *
+                  0.85,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -129,41 +109,37 @@ Future<void> showIncludeExcludeFilterSheet<T>(
                   actionLabel: 'Apply',
                   onAction: apply,
                 ),
-                if (enableModeToggle) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpace.lg,
-                    ),
-                    child: Row(
-                      children: [
-                        Text(
-                          modeLabel,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Match mode',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
-                        const Spacer(),
-                        IconButton.outlined(
-                          onPressed: () {
-                            setModalState(() {
-                              mode = mode == FilterMatchMode.and
-                                  ? FilterMatchMode.or
-                                  : FilterMatchMode.and;
-                            });
-                          },
-                          icon: const Icon(Icons.sync_alt),
-                          tooltip: 'Toggle AND/OR',
-                        ),
-                        const SizedBox(width: AppSpace.sm),
-                        Text(
-                          mode.name.toUpperCase(),
-                          style: theme.textTheme.labelLarge,
-                        ),
-                      ],
-                    ),
+                      ),
+                      const Spacer(),
+                      IconButton.outlined(
+                        onPressed: () {
+                          setModalState(() {
+                            mode = mode == FilterMatchMode.and
+                                ? FilterMatchMode.or
+                                : FilterMatchMode.and;
+                          });
+                        },
+                        icon: const Icon(Icons.sync_alt),
+                        tooltip: 'Toggle AND/OR',
+                      ),
+                      const SizedBox(width: AppSpace.sm),
+                      Text(
+                        mode.name.toUpperCase(),
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpace.sm),
-                ],
+                ),
+                const SizedBox(height: AppSpace.sm),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
                   child: TextField(
@@ -231,26 +207,28 @@ Future<void> showIncludeExcludeFilterSheet<T>(
                     spacing: AppSpace.sm,
                     runSpacing: AppSpace.sm,
                     children: [
-                      Chip(
-                        avatar: const Icon(Icons.add, size: 14),
-                        label: const Text('Include'),
-                        visualDensity: VisualDensity.compact,
-                        backgroundColor: theme.colorScheme.primaryContainer,
-                      ),
-                      Chip(
-                        avatar: const Icon(Icons.remove, size: 14),
-                        label: const Text('Exclude'),
-                        visualDensity: VisualDensity.compact,
-                        backgroundColor: theme.colorScheme.errorContainer,
-                      ),
-                      Chip(
-                        avatar: const Icon(
-                          Icons.radio_button_unchecked,
-                          size: 14,
+                      for (final state in _FilterSelectionState.values)
+                        Chip(
+                          avatar: Icon(
+                            state.icon,
+                            size: 14,
+                            color: state == _FilterSelectionState.none
+                                ? null
+                                : state.onColor(theme.colorScheme),
+                          ),
+                          label: Text(
+                            state.label,
+                            style: state == _FilterSelectionState.none
+                                ? null
+                                : TextStyle(
+                                    color: state.onColor(theme.colorScheme),
+                                  ),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          backgroundColor: state == _FilterSelectionState.none
+                              ? null
+                              : state.color(theme.colorScheme),
                         ),
-                        label: const Text('Off'),
-                        visualDensity: VisualDensity.compact,
-                      ),
                     ],
                   ),
                 ),
@@ -290,33 +268,25 @@ Future<void> showIncludeExcludeFilterSheet<T>(
                                 final state = stateFor(item);
                                 final isActive =
                                     state != _FilterSelectionState.none;
-                                final avatar = switch (state) {
-                                  _FilterSelectionState.include => const Icon(
-                                    Icons.add,
-                                    size: 14,
-                                  ),
-                                  _FilterSelectionState.exclude => const Icon(
-                                    Icons.remove,
-                                    size: 14,
-                                  ),
-                                  _FilterSelectionState.none => const Icon(
-                                    Icons.radio_button_unchecked,
-                                    size: 14,
-                                  ),
-                                };
-                                final selectedColor = switch (state) {
-                                  _FilterSelectionState.include =>
-                                    theme.colorScheme.primaryContainer,
-                                  _FilterSelectionState.exclude =>
-                                    theme.colorScheme.errorContainer,
-                                  _FilterSelectionState.none =>
-                                    theme.colorScheme.surfaceContainerHighest,
-                                };
                                 return FilterChip(
-                                  avatar: avatar,
-                                  label: Text(itemLabel(item)),
+                                  showCheckmark: false,
+                                  avatar: Icon(
+                                    state.icon,
+                                    size: 14,
+                                    color: isActive
+                                        ? state.onColor(theme.colorScheme)
+                                        : null,
+                                  ),
+                                  label: Text(item),
+                                  labelStyle: isActive
+                                      ? TextStyle(
+                                          color: state.onColor(
+                                            theme.colorScheme,
+                                          ),
+                                        )
+                                      : null,
                                   selected: isActive,
-                                  selectedColor: selectedColor,
+                                  selectedColor: state.color(theme.colorScheme),
                                   onSelected: (_) {
                                     setModalState(() {
                                       cycleState(item);
@@ -337,22 +307,28 @@ Future<void> showIncludeExcludeFilterSheet<T>(
       );
     },
   );
-
-  if (applied != null) {
-    onApply(applied.include, applied.exclude, applied.mode);
-  }
 }
 
-class _IncludeExcludeSelection<T> {
-  const _IncludeExcludeSelection({
-    required this.include,
-    required this.exclude,
-    required this.mode,
-  });
+/// An item's place in the filter, in the order the legend lists them.
+enum _FilterSelectionState {
+  include('Include', Icons.add),
+  exclude('Exclude', Icons.remove),
+  none('Off', Icons.radio_button_unchecked);
 
-  final Set<T> include;
-  final Set<T> exclude;
-  final FilterMatchMode mode;
+  const _FilterSelectionState(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  Color color(ColorScheme scheme) => switch (this) {
+    include => scheme.primaryContainer,
+    exclude => scheme.errorContainer,
+    none => scheme.surfaceContainerHighest,
+  };
+
+  Color onColor(ColorScheme scheme) => switch (this) {
+    include => scheme.onPrimaryContainer,
+    exclude => scheme.onErrorContainer,
+    none => scheme.onSurfaceVariant,
+  };
 }
-
-enum _FilterSelectionState { none, include, exclude }

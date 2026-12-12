@@ -123,15 +123,15 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
     _captureStableSuggestionSources();
     if (widget.searchQuery != _searchController.text) {
       _isUpdatingController = true;
-      _searchController.value = _searchController.value.copyWith(
+      _searchController.value = TextEditingValue(
         text: widget.searchQuery,
         selection: TextSelection.collapsed(offset: widget.searchQuery.length),
       );
       _isUpdatingController = false;
-      _refreshSuggestions();
+      _suggestions = _buildSuggestions();
     } else if (!setEquals(widget.allTags, oldWidget.allTags) ||
         !setEquals(widget.allProjects, oldWidget.allProjects)) {
-      _refreshSuggestions();
+      _suggestions = _buildSuggestions();
     }
   }
 
@@ -225,7 +225,7 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
               ),
               filled: true,
               fillColor: theme.colorScheme.surfaceContainerHighest,
-              constraints: const BoxConstraints(minHeight: 44, maxHeight: 44),
+              constraints: const BoxConstraints(minHeight: 44),
               border: _capsuleBorder,
               enabledBorder: _capsuleBorder,
               focusedBorder: _capsuleBorder,
@@ -354,60 +354,21 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
               runSpacing: AppSpace.sm,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ActionChip(
-                      avatar: const Icon(Icons.label_outline, size: 16),
-                      label: Text(
-                        widget.includeTags.isEmpty && widget.excludeTags.isEmpty
-                            ? 'Tags'
-                            : 'Tags (${widget.includeTags.length}/${widget.excludeTags.length})',
-                      ),
-                      onPressed: widget.onOpenTags,
-                      backgroundColor:
-                          widget.includeTags.isNotEmpty ||
-                              widget.excludeTags.isNotEmpty
-                          ? theme.colorScheme.primaryContainer
-                          : null,
-                    ),
-                    const SizedBox(width: AppSpace.sm),
-                    Icon(
-                      widget.tagMatchMode == FilterMatchMode.and
-                          ? Icons.call_merge
-                          : Icons.alt_route,
-                      size: 16,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ],
+                _filterButton(
+                  'Tags',
+                  Icons.label_outline,
+                  widget.includeTags,
+                  widget.excludeTags,
+                  widget.tagMatchMode,
+                  widget.onOpenTags,
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ActionChip(
-                      avatar: const Icon(Icons.folder_outlined, size: 16),
-                      label: Text(
-                        widget.includeProjects.isEmpty &&
-                                widget.excludeProjects.isEmpty
-                            ? 'Projects'
-                            : 'Projects (${widget.includeProjects.length}/${widget.excludeProjects.length})',
-                      ),
-                      onPressed: widget.onOpenProjects,
-                      backgroundColor:
-                          widget.includeProjects.isNotEmpty ||
-                              widget.excludeProjects.isNotEmpty
-                          ? theme.colorScheme.primaryContainer
-                          : null,
-                    ),
-                    const SizedBox(width: AppSpace.sm),
-                    Icon(
-                      widget.projectMatchMode == FilterMatchMode.and
-                          ? Icons.call_merge
-                          : Icons.alt_route,
-                      size: 16,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ],
+                _filterButton(
+                  'Projects',
+                  Icons.folder_outlined,
+                  widget.includeProjects,
+                  widget.excludeProjects,
+                  widget.projectMatchMode,
+                  widget.onOpenProjects,
                 ),
               ],
             ),
@@ -419,44 +380,92 @@ class _SearchAndFiltersRowState extends State<TaskSearchAndFiltersRow> {
                 spacing: AppSpace.sm,
                 runSpacing: AppSpace.sm,
                 children: [
-                  ...widget.includeTags.map(
-                    (tag) => InputChip(
-                      avatar: const Icon(Icons.add, size: 14),
-                      label: Text(tag, style: chipLabelStyle),
-                      onDeleted: () => widget.onRemoveTag(tag),
-                      visualDensity: VisualDensity.compact,
+                  for (final (values, icon, isExclude, onRemove) in [
+                    (widget.includeTags, Icons.add, false, widget.onRemoveTag),
+                    (
+                      widget.excludeTags,
+                      Icons.remove,
+                      true,
+                      widget.onRemoveExcludedTag,
                     ),
-                  ),
-                  ...widget.excludeTags.map(
-                    (tag) => InputChip(
-                      avatar: const Icon(Icons.remove, size: 14),
-                      label: Text(tag, style: chipLabelStyle),
-                      onDeleted: () => widget.onRemoveExcludedTag(tag),
-                      visualDensity: VisualDensity.compact,
+                    (
+                      widget.includeProjects,
+                      Icons.add,
+                      false,
+                      widget.onRemoveProject,
                     ),
-                  ),
-                  ...widget.includeProjects.map(
-                    (project) => InputChip(
-                      avatar: const Icon(Icons.add, size: 14),
-                      label: Text(project, style: chipLabelStyle),
-                      onDeleted: () => widget.onRemoveProject(project),
-                      visualDensity: VisualDensity.compact,
+                    (
+                      widget.excludeProjects,
+                      Icons.remove,
+                      true,
+                      widget.onRemoveExcludedProject,
                     ),
-                  ),
-                  ...widget.excludeProjects.map(
-                    (project) => InputChip(
-                      avatar: const Icon(Icons.folder_outlined, size: 14),
-                      label: Text(project, style: chipLabelStyle),
-                      onDeleted: () => widget.onRemoveExcludedProject(project),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
+                  ])
+                    for (final value in values)
+                      InputChip(
+                        avatar: Icon(
+                          icon,
+                          size: 14,
+                          color: isExclude
+                              ? theme.colorScheme.onErrorContainer
+                              : theme.colorScheme.onPrimaryContainer,
+                        ),
+                        label: Text(
+                          value,
+                          style: chipLabelStyle?.copyWith(
+                            color: isExclude
+                                ? theme.colorScheme.onErrorContainer
+                                : theme.colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                        backgroundColor: isExclude
+                            ? theme.colorScheme.errorContainer
+                            : theme.colorScheme.primaryContainer,
+                        deleteIconColor: isExclude
+                            ? theme.colorScheme.onErrorContainer
+                            : theme.colorScheme.onPrimaryContainer,
+                        onDeleted: () => onRemove(value),
+                        visualDensity: VisualDensity.compact,
+                      ),
                 ],
               ),
             ),
           ],
         ],
       ),
+    );
+  }
+
+  /// The Tags or Projects button: opens the picker, shows the include/exclude
+  /// counts, and the match mode beside it.
+  Widget _filterButton(
+    String label,
+    IconData icon,
+    Set<String> include,
+    Set<String> exclude,
+    FilterMatchMode mode,
+    VoidCallback onPressed,
+  ) {
+    final theme = Theme.of(context);
+    final active = include.isNotEmpty || exclude.isNotEmpty;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ActionChip(
+          avatar: Icon(icon, size: 16),
+          label: Text(
+            active ? '$label (${include.length}/${exclude.length})' : label,
+          ),
+          onPressed: onPressed,
+          backgroundColor: active ? theme.colorScheme.primaryContainer : null,
+        ),
+        const SizedBox(width: AppSpace.sm),
+        Icon(
+          mode == FilterMatchMode.and ? Icons.call_merge : Icons.alt_route,
+          size: 16,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ],
     );
   }
 

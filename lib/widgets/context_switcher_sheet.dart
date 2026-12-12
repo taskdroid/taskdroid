@@ -8,16 +8,26 @@ import 'package:taskdroid/widgets/context_editor_sheet.dart';
 Future<void> showContextSwitcherSheet(
   BuildContext context,
   TaskState taskState,
-) async {
-  final theme = Theme.of(context);
-
-  final result = await showAppSheet<_ContextSheetResult>(
+) {
+  return showAppSheet<void>(
     context,
     builder: (ctx) {
       return StatefulBuilder(
         builder: (context, setModalState) {
+          final theme = Theme.of(context);
           final contexts = taskState.contexts;
           final activeId = taskState.activeContext?.id;
+
+          void select(String? id) {
+            Navigator.pop(context);
+            taskState.setActiveContext(id);
+          }
+
+          Future<void> define() async {
+            if (await _showDefineDialog(context, taskState)) {
+              setModalState(() {});
+            }
+          }
 
           return Padding(
             padding: const EdgeInsets.only(
@@ -33,11 +43,7 @@ Future<void> showContextSwitcherSheet(
                   trailing: IconButton(
                     icon: const Icon(Icons.add),
                     tooltip: 'Define context',
-                    onPressed: () async {
-                      if (await _showDefineDialog(context, taskState)) {
-                        setModalState(() {});
-                      }
-                    },
+                    onPressed: define,
                   ),
                 ),
                 const SizedBox(height: AppSpace.sm),
@@ -64,11 +70,7 @@ Future<void> showContextSwitcherSheet(
                           ),
                           const SizedBox(height: 16),
                           TextButton.icon(
-                            onPressed: () async {
-                              if (await _showDefineDialog(context, taskState)) {
-                                setModalState(() {});
-                              }
-                            },
+                            onPressed: define,
                             icon: const Icon(Icons.add),
                             label: const Text('Define one'),
                           ),
@@ -76,57 +78,37 @@ Future<void> showContextSwitcherSheet(
                       ),
                     ),
                   )
-                else
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: contexts
-                                .map(
-                                  (ctx) => _ContextListTile(
-                                    taskContext: ctx,
-                                    isActive: ctx.id == activeId,
-                                    theme: theme,
-                                    taskState: taskState,
-                                    sheetContext: context,
-                                    setModalState: setModalState,
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                        ),
+                else ...[
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final taskContext in contexts)
+                            _ContextRadioTile(
+                              title: taskContext.name,
+                              subtitle: _queriesOf(taskContext),
+                              isActive: taskContext.id == activeId,
+                              onTap: () => select(taskContext.id),
+                              onClear: () => select(null),
+                              onLongPress: () => _showContextOptions(
+                                context,
+                                taskState,
+                                taskContext,
+                                setModalState,
+                              ),
+                            ),
+                        ],
                       ),
-                      const SizedBox(height: AppSpace.sm),
-                      ListTile(
-                        leading: Icon(
-                          activeId == null
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_unchecked,
-                          color: activeId == null
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                        title: Text(
-                          'None (clear context)',
-                          style: TextStyle(
-                            fontWeight: activeId == null
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                            color: activeId == null
-                                ? theme.colorScheme.primary
-                                : null,
-                          ),
-                        ),
-                        onTap: () => Navigator.pop(
-                          context,
-                          const _ContextSheetResult.clear(),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
+                  const SizedBox(height: AppSpace.sm),
+                  _ContextRadioTile(
+                    title: 'None (clear context)',
+                    isActive: activeId == null,
+                    onTap: () => select(null),
+                  ),
+                ],
               ],
             ),
           );
@@ -134,15 +116,16 @@ Future<void> showContextSwitcherSheet(
       );
     },
   );
+}
 
-  if (result == null || !context.mounted) return;
-
-  switch (result) {
-    case _SelectContextResult(:final id):
-      taskState.setActiveContext(id);
-    case _ClearContextResult():
-      taskState.clearActiveContext();
-  }
+/// The context's read and write queries, one per line, or `null` if neither
+/// is set.
+String? _queriesOf(TaskContext taskContext) {
+  final lines = [
+    if (taskContext.searchQuery.isNotEmpty) 'read: ${taskContext.searchQuery}',
+    if (taskContext.writeQuery.isNotEmpty) 'write: ${taskContext.writeQuery}',
+  ];
+  return lines.isEmpty ? null : lines.join('\n');
 }
 
 Future<bool> _showDefineDialog(
@@ -163,25 +146,101 @@ Future<bool> _showDefineDialog(
   return true;
 }
 
-class _ContextListTile extends StatelessWidget {
-  const _ContextListTile({
-    required this.taskContext,
+Future<void> _showContextOptions(
+  BuildContext sheetContext,
+  TaskState taskState,
+  TaskContext taskContext,
+  StateSetter setModalState,
+) async {
+  final theme = Theme.of(sheetContext);
+  final action = await showAppSheet<_ContextAction>(
+    sheetContext,
+    builder: (context) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppSheetHeader(title: taskContext.name),
+          ListTile(
+            leading: Icon(
+              Icons.edit_outlined,
+              color: theme.colorScheme.primary,
+            ),
+            title: const Text(
+              'Edit',
+              style: TextStyle(fontWeight: FontWeight.w500),
+            ),
+            onTap: () => Navigator.pop(context, _ContextAction.edit),
+          ),
+          ListTile(
+            leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+            title: Text(
+              'Delete',
+              style: TextStyle(
+                fontWeight: FontWeight.w500,
+                color: theme.colorScheme.error,
+              ),
+            ),
+            onTap: () => Navigator.pop(context, _ContextAction.delete),
+          ),
+          const SizedBox(height: AppSpace.lg),
+        ],
+      );
+    },
+  );
+
+  if (action == null || !sheetContext.mounted) return;
+  switch (action) {
+    case _ContextAction.edit:
+      final result = await showAppSheet<Map<String, String>>(
+        sheetContext,
+        scrollControlled: true,
+        builder: (_) => ContextEditorSheet(
+          initialName: taskContext.name,
+          initialQuery: taskContext.searchQuery,
+          initialWrite: taskContext.writeQuery,
+        ),
+      );
+      if (result != null && sheetContext.mounted) {
+        taskState.updateContext(
+          taskContext.id,
+          result['name'] ?? taskContext.name,
+          result['query'] ?? taskContext.searchQuery,
+          writeQuery: result['write'] ?? taskContext.writeQuery,
+        );
+        setModalState(() {});
+      }
+    case _ContextAction.delete:
+      await taskState.deleteContext(taskContext.id);
+      if (sheetContext.mounted) {
+        Navigator.of(sheetContext).pop();
+      }
+  }
+}
+
+enum _ContextAction { edit, delete }
+
+/// A radio row in the switcher: a context, or "None". The active row is
+/// highlighted and, when [onClear] is set, offers a Clear button.
+class _ContextRadioTile extends StatelessWidget {
+  const _ContextRadioTile({
+    required this.title,
+    this.subtitle,
     required this.isActive,
-    required this.theme,
-    required this.taskState,
-    required this.sheetContext,
-    required this.setModalState,
+    required this.onTap,
+    this.onClear,
+    this.onLongPress,
   });
 
-  final TaskContext taskContext;
+  final String title;
+  final String? subtitle;
   final bool isActive;
-  final ThemeData theme;
-  final TaskState taskState;
-  final BuildContext sheetContext;
-  final void Function(void Function()) setModalState;
+  final VoidCallback onTap;
+  final VoidCallback? onClear;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return ListTile(
       leading: Icon(
         isActive ? Icons.radio_button_checked : Icons.radio_button_unchecked,
@@ -190,132 +249,27 @@ class _ContextListTile extends StatelessWidget {
             : theme.colorScheme.onSurfaceVariant,
       ),
       title: Text(
-        taskContext.name,
+        title,
         style: TextStyle(
           fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
           color: isActive ? theme.colorScheme.primary : null,
         ),
       ),
-      subtitle:
-          taskContext.searchQuery.isNotEmpty ||
-              taskContext.writeQuery.isNotEmpty
-          ? Text(
-              '${taskContext.searchQuery.isNotEmpty ? 'read: ${taskContext.searchQuery}' : ''}${taskContext.searchQuery.isNotEmpty && taskContext.writeQuery.isNotEmpty ? '\n' : ''}${taskContext.writeQuery.isNotEmpty ? 'write: ${taskContext.writeQuery}' : ''}',
+      subtitle: subtitle == null
+          ? null
+          : Text(
+              subtitle!,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
-            )
-          : null,
-      trailing: isActive
-          ? TextButton(
-              onPressed: () => Navigator.pop(
-                sheetContext,
-                const _ContextSheetResult.clear(),
-              ),
-              child: const Text('Clear'),
-            )
-          : null,
-      onTap: () => Navigator.pop(
-        sheetContext,
-        _ContextSheetResult.select(taskContext.id),
-      ),
-      onLongPress: () {
-        _showContextOptions();
-      },
-    );
-  }
-
-  Future<void> _showContextOptions() async {
-    final action = await showAppSheet<_ContextAction>(
-      sheetContext,
-      builder: (context) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppSheetHeader(title: taskContext.name),
-            ListTile(
-              leading: Icon(
-                Icons.edit_outlined,
-                color: theme.colorScheme.primary,
-              ),
-              title: const Text(
-                'Edit',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              onTap: () => Navigator.pop(context, _ContextAction.edit),
             ),
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline,
-                color: theme.colorScheme.error,
-              ),
-              title: Text(
-                'Delete',
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                  color: theme.colorScheme.error,
-                ),
-              ),
-              onTap: () => Navigator.pop(context, _ContextAction.delete),
-            ),
-            const SizedBox(height: AppSpace.lg),
-          ],
-        );
-      },
+      trailing: isActive && onClear != null
+          ? TextButton(onPressed: onClear, child: const Text('Clear'))
+          : null,
+      onTap: onTap,
+      onLongPress: onLongPress,
     );
-
-    if (action == null || !sheetContext.mounted) return;
-    switch (action) {
-      case _ContextAction.edit:
-        await _showEditDialog(sheetContext);
-      case _ContextAction.delete:
-        await taskState.deleteContext(taskContext.id);
-        if (sheetContext.mounted) {
-          Navigator.of(sheetContext).pop();
-        }
-    }
   }
-
-  Future<void> _showEditDialog(BuildContext parentContext) async {
-    final result = await showAppSheet<Map<String, String>>(
-      parentContext,
-      scrollControlled: true,
-      builder: (_) => ContextEditorSheet(
-        initialName: taskContext.name,
-        initialQuery: taskContext.searchQuery,
-        initialWrite: taskContext.writeQuery,
-      ),
-    );
-    if (result != null && parentContext.mounted) {
-      taskState.updateContext(
-        taskContext.id,
-        result['name'] ?? taskContext.name,
-        result['query'] ?? taskContext.searchQuery,
-        writeQuery: result['write'] ?? taskContext.writeQuery,
-      );
-      setModalState(() {});
-    }
-  }
-}
-
-enum _ContextAction { edit, delete }
-
-sealed class _ContextSheetResult {
-  const _ContextSheetResult();
-
-  const factory _ContextSheetResult.select(String id) = _SelectContextResult;
-
-  const factory _ContextSheetResult.clear() = _ClearContextResult;
-}
-
-class _SelectContextResult extends _ContextSheetResult {
-  const _SelectContextResult(this.id);
-
-  final String id;
-}
-
-class _ClearContextResult extends _ContextSheetResult {
-  const _ClearContextResult();
 }
