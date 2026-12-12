@@ -47,4 +47,15 @@ void main() {
 
     expect(tester.widget<FadeTransition>(_fadeTransition()).opacity.value, 1);
   });
+
+  testWidgets('turning reduce motion off after the first build is safe', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(disableAnimations: true));
+    await tester.pumpWidget(_host(disableAnimations: false));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('row'), findsOneWidget);
+  });
 }

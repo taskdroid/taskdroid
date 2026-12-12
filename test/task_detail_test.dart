@@ -116,8 +116,8 @@ void main() {
   ) async {
     await _pumpView(tester, _task(priority: 'H', tags: const ['a', 'b']));
     expect(find.text('High'), findsOneWidget);
-    expect(find.text('+a'), findsOneWidget);
-    expect(find.text('+b'), findsOneWidget);
+    expect(find.text('a'), findsOneWidget);
+    expect(find.text('b'), findsOneWidget);
     expect(find.text('Blocked by'), findsNothing);
   });
 

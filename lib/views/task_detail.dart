@@ -675,7 +675,7 @@ class _TagsRow extends StatelessWidget {
                           vertical: AppSpace.xs,
                         ),
                         child: Text(
-                          '+$tag',
+                          tag,
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: colorScheme.onSecondaryContainer,
                           ),

@@ -81,3 +81,15 @@ DueTone dueToneFor(String? iso, {DateTime? now}) {
   if (target == today) return DueTone.today;
   return DueTone.upcoming;
 }
+
+/// How long ago [iso] was, compactly, for an active task's row: `now` under a
+/// minute, then `12m`, `3h`, `2d`. Unparseable or future input gives `now`.
+String formatElapsed(String iso, {DateTime? now}) {
+  final start = DateTime.tryParse(iso);
+  if (start == null) return 'now';
+  final elapsed = (now ?? DateTime.now()).difference(start);
+  if (elapsed.inMinutes < 1) return 'now';
+  if (elapsed.inHours < 1) return '${elapsed.inMinutes}m';
+  if (elapsed.inDays < 1) return '${elapsed.inHours}h';
+  return '${elapsed.inDays}d';
+}

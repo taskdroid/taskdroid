@@ -50,4 +50,33 @@ void main() {
       expect(formatTaskDateTime('garbage'), 'garbage');
     });
   });
+
+  group('formatElapsed', () {
+    final now = DateTime.utc(2026, 12, 11, 12, 0);
+    String ago(Duration d) => now.subtract(d).toIso8601String();
+
+    test('reads compactly at each scale', () {
+      expect(formatElapsed(ago(const Duration(seconds: 30)), now: now), 'now');
+      expect(formatElapsed(ago(const Duration(minutes: 12)), now: now), '12m');
+      expect(
+        formatElapsed(ago(const Duration(hours: 3, minutes: 59)), now: now),
+        '3h',
+      );
+      expect(
+        formatElapsed(ago(const Duration(days: 2, hours: 5)), now: now),
+        '2d',
+      );
+    });
+
+    test('falls back to now for bad or future input', () {
+      expect(formatElapsed('not a date', now: now), 'now');
+      expect(
+        formatElapsed(
+          now.add(const Duration(hours: 1)).toIso8601String(),
+          now: now,
+        ),
+        'now',
+      );
+    });
+  });
 }

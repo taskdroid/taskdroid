@@ -3,12 +3,21 @@ import 'package:taskdroid/theme/tokens.dart';
 
 /// Fades and slides a list row in on its first build.
 ///
-/// Rows with an [index] below 8 start [AppMotion.stagger] apart; later rows
-/// appear immediately. Rebuilding the same keyed row does not replay it.
+/// Rows with an [index] below 8 start [AppMotion.stagger] apart; later rows,
+/// and rows built with [animate] false, appear immediately. Rebuilding the
+/// same keyed row does not replay it.
 class FadeSlideIn extends StatefulWidget {
-  const FadeSlideIn({super.key, required this.index, required this.child});
+  const FadeSlideIn({
+    super.key,
+    required this.index,
+    this.animate = true,
+    required this.child,
+  });
 
   final int index;
+
+  /// False for a row that has been shown before and is only being rebuilt.
+  final bool animate;
   final Widget child;
 
   @override
@@ -19,7 +28,6 @@ class _FadeSlideInState extends State<FadeSlideIn>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   Animation<double>? _opacity;
-  Animation<Offset>? _position;
   bool _configured = false;
 
   @override
@@ -34,7 +42,9 @@ class _FadeSlideInState extends State<FadeSlideIn>
     if (_configured) return;
     _configured = true;
 
-    if (widget.index >= 8 || MediaQuery.disableAnimationsOf(context)) {
+    if (!widget.animate ||
+        widget.index >= 8 ||
+        MediaQuery.disableAnimationsOf(context)) {
       _controller.value = 1;
       return;
     }
@@ -48,12 +58,6 @@ class _FadeSlideInState extends State<FadeSlideIn>
       curve: Interval(start, 1, curve: AppMotion.standard),
     );
     _opacity = _controller.drive(curve);
-    _position = _controller.drive(
-      Tween(
-        begin: const Offset(0, AppSpace.sm),
-        end: Offset.zero,
-      ).chain(curve),
-    );
     _controller.forward();
   }
 
@@ -65,12 +69,19 @@ class _FadeSlideInState extends State<FadeSlideIn>
 
   @override
   Widget build(BuildContext context) {
-    final animate = widget.index < 8 && !MediaQuery.disableAnimationsOf(context);
-    if (!animate) return widget.child;
+    // Decided once on first build: a row that started static stays static.
+    if (_opacity == null) return widget.child;
 
     return FadeTransition(
       opacity: _opacity!,
-      child: SlideTransition(position: _position!, child: widget.child),
+      child: AnimatedBuilder(
+        animation: _opacity!,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, AppSpace.sm * (1 - _opacity!.value)),
+          child: child,
+        ),
+        child: widget.child,
+      ),
     );
   }
 }
