@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:taskdroid/models/task_virtual_flags.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/theme/tokens.dart';
@@ -124,56 +125,66 @@ class _TaskSelectorState extends State<TaskSelector> {
     ColorScheme colorScheme,
     TaskView task,
   ) {
+
     return InkWell(
       onTap: () => Navigator.pop(context, task.uuid),
       borderRadius: BorderRadius.circular(AppRadius.control),
-      child: Container(
-        padding: const EdgeInsets.all(12),
+      // Ink paints the fill on the sheet's Material so the ripple shows above
+      // it.
+      child: Ink(
+        padding: const EdgeInsets.all(AppSpace.md),
         decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(AppRadius.control),
-          border: Border.all(color: colorScheme.outline.withValues(alpha: 0.1)),
         ),
         child: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
+            DecoratedBox(
               decoration: BoxDecoration(
-                color: colorScheme.primary.withValues(alpha: 0.1),
+                color: colorScheme.secondaryContainer,
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                Icons.link_rounded,
-                size: 18,
-                color: colorScheme.primary,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.sm),
+                child: Icon(
+                  Icons.link_rounded,
+                  size: 18,
+                  color: colorScheme.onSecondaryContainer,
+                ),
               ),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: AppSpace.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     task.description,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (task.project != null && task.project!.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        task.project!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
+                  if (task.hasProject) ...[
+                    const SizedBox(height: AppSpace.xs),
+                    Text(
+                      task.project!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Icon(Icons.chevron_right_rounded, color: colorScheme.outline),
+            const SizedBox(width: AppSpace.sm),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: colorScheme.onSurfaceVariant,
+            ),
           ],
         ),
       ),
