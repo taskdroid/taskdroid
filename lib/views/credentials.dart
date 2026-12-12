@@ -101,14 +101,6 @@ class _CredentialsPageState extends State<CredentialsPage> {
     setState(() => _isLoading = true);
 
     final profileState = context.read<ProfileState>();
-    final nameError = _validateProfileName(profileState);
-    if (nameError != null) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(nameError)));
-      return;
-    }
     final existingProfile = profileState.currentProfile;
     final profile = Profile(
       id: _editingProfileId ?? const Uuid().v4(),

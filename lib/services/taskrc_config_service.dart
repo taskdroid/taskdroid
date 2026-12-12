@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:taskdroid/models/profile.dart';
 import 'package:taskdroid/services/profile_storage.dart';
@@ -12,10 +13,6 @@ class TaskrcConfigService {
   Future<Map<String, String>> getAllConfig() async {
     final pairs = await _manager.getAllConfig();
     return {for (final p in pairs) p.key: p.value};
-  }
-
-  Future<String?> getConfigValue(String key) async {
-    return _manager.getConfigValue(key: key);
   }
 
   Future<void> setConfigValue(String key, String value) async {
@@ -54,15 +51,6 @@ class TaskrcConfigService {
       return true;
     } catch (e) {
       debugPrint('Failed to write taskrc: $e');
-      return false;
-    }
-  }
-
-  static Future<bool> exists(Profile profile) async {
-    try {
-      final path = await resolveTaskrcPath(profile);
-      return await File(path).exists();
-    } catch (e) {
       return false;
     }
   }

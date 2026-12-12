@@ -92,9 +92,4 @@ class TaskContextService {
       _contexts = newList;
     }
   }
-
-  void clear() {
-    _contexts = [];
-    _activeContextId = null;
-  }
 }

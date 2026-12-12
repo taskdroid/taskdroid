@@ -103,19 +103,6 @@ class TaskRepository {
     }
   }
 
-  void clearProfile() {
-    _taskManager = null;
-    _readyTasks = [];
-    _waitingTasks = [];
-    _scheduledTasks = [];
-    _allTasks = [];
-    _allAutocompleteTasks = [];
-    _taskByUuid.clear();
-    _currentProfileId = null;
-    _recurrenceLimit = 1;
-    _error = null;
-  }
-
   // --- task fetch/refresh
 
   /// Loads tasks for [effectiveSearchQuery].

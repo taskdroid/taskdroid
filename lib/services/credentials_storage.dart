@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:taskdroid/models/profile.dart';
 
@@ -39,16 +40,5 @@ class CredentialsStorage {
 
   static Future<String?> loadCurrentProfileId() async {
     return await _storage.read(key: _keyCurrentProfileId);
-  }
-
-  static Future<Profile?> getCurrentProfile() async {
-    final profileId = await loadCurrentProfileId();
-    if (profileId == null) return null;
-    final profiles = await loadProfiles();
-    try {
-      return profiles.firstWhere((p) => p.id == profileId);
-    } catch (e) {
-      return null;
-    }
   }
 }

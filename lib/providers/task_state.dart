@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/models/profile.dart';
@@ -39,15 +40,12 @@ class TaskState extends ChangeNotifier {
   List<TaskView> get scheduledTasks => _repo.scheduledTasks;
   List<TaskView> get allTasks => _repo.allTasks;
   TaskQueueView get queueView => _queueService.queueView;
-  List<TaskView> get currentViewTasks => _sourceTasksForCurrentView();
   bool get isLoading => _repo.isLoading;
   bool get isSyncing => _isSyncing;
   String? get error => _repo.error;
   String get searchQuery => _filterService.searchQuery;
   TaskQuery get parsedSearchQuery =>
       _filterService.parseQuery(effectiveSearchQuery);
-  Set<String> get selectedTags => includeTags;
-  Set<String> get selectedProjects => includeProjects;
   Set<String> get includeTags => _filterService.includeTags;
   Set<String> get excludeTags => _filterService.excludeTags;
   FilterMatchMode get tagMatchMode => _filterService.tagMatchMode;
@@ -579,16 +577,6 @@ class TaskState extends ChangeNotifier {
 
   Future<int> getTotalTaskCount() async {
     return await _repo.getTotalTaskCount(effectiveSearchQuery);
-  }
-
-  void clearProfile() {
-    _repo.clearProfile();
-    _filterService.clearFilters();
-    _tabService.clear();
-    _queueService.setQueueView(TaskQueueView.ready);
-    _currentProfileId = null;
-    _ctxService.clear();
-    notifyListeners();
   }
 
   @override
