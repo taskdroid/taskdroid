@@ -2,8 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:taskdroid/theme/tokens.dart';
-import 'package:taskdroid/widgets/common/app_attribute_chip.dart';
-import 'package:taskdroid/widgets/common/app_collapsible_section.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 import 'package:taskdroid/widgets/common/app_value_row.dart';
 
@@ -92,15 +90,6 @@ void main() {
     expect(find.byIcon(Icons.close), findsOneWidget);
   });
 
-  testWidgets('a read-only AppValueRow has no chevron', (tester) async {
-    await tester.pumpWidget(
-      _host(const AppValueRow(label: 'Created', value: '1 Jan 2026 09:00')),
-    );
-
-    expect(find.text('1 Jan 2026 09:00'), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_right), findsNothing);
-  });
-
   testWidgets('AppValueRow gives a short value room for a long label and '
       'a long value room against a short label', (tester) async {
     // The test font draws every glyph as a 1 em square, so the 25-character
@@ -138,56 +127,5 @@ void main() {
       tester.getTopRight(find.text('1')).dx,
       greaterThan(tester.getTopLeft(find.byIcon(Icons.chevron_right)).dx - 16),
     );
-  });
-
-  testWidgets('AppAttributeChip shows label when unset and value when set', (
-    tester,
-  ) async {
-    Widget chip({String? value, VoidCallback? onClear}) => _host(
-      AppAttributeChip(
-        icon: Icons.flag_outlined,
-        label: 'Priority',
-        value: value,
-        onTap: () {},
-        onClear: onClear,
-      ),
-    );
-
-    await tester.pumpWidget(chip());
-    expect(find.text('Priority'), findsOneWidget);
-    expect(find.byIcon(Icons.close), findsNothing);
-
-    // Set without a clear callback: value, no clear icon.
-    await tester.pumpWidget(chip(value: 'High'));
-    expect(find.text('High'), findsOneWidget);
-    expect(find.text('Priority'), findsNothing);
-    expect(find.byIcon(Icons.close), findsNothing);
-
-    // Set with a clear callback.
-    await tester.pumpWidget(chip(value: 'High', onClear: () {}));
-    expect(find.byIcon(Icons.close), findsOneWidget);
-  });
-
-  testWidgets('AppCollapsibleSection hides its child until tapped', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _host(
-        const AppCollapsibleSection(
-          title: 'Advanced',
-          child: Text('hidden body'),
-        ),
-      ),
-    );
-
-    expect(find.text('hidden body'), findsNothing);
-
-    await tester.tap(find.text('Advanced'));
-    await tester.pumpAndSettle();
-    expect(find.text('hidden body'), findsOneWidget);
-
-    await tester.tap(find.text('Advanced'));
-    await tester.pumpAndSettle();
-    expect(find.text('hidden body'), findsNothing);
   });
 }

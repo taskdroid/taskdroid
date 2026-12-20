@@ -7,6 +7,7 @@ import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 import 'package:taskdroid/widgets/task_selector.dart';
 
+import 'test_task.dart';
 import 'test_theme.dart';
 
 class _StubRepository extends TaskRepository {
@@ -18,38 +19,8 @@ class _StubRepository extends TaskRepository {
   List<TaskView> get dependencyCandidates => candidates;
 }
 
-TaskView _task(String uuid, String description, {String? project}) {
-  return TaskView(
-    uuid: uuid,
-    description: description,
-    status: TaskStatus.pending,
-    project: project,
-    priority: null,
-    tags: const [],
-    entry: '2026-01-01T00:00:00Z',
-    modified: '2026-01-01T00:00:00Z',
-    due: null,
-    wait: null,
-    start: null,
-    end: null,
-    scheduled: null,
-    until: null,
-    depends: const [],
-    recurrence: null,
-    annotations: const [],
-    udas: const [],
-    urgency: 1.0,
-    isActive: false,
-    isBlocked: false,
-    isBlocking: false,
-    isWaiting: false,
-    parentUuid: null,
-    recurrenceIndex: null,
-    isRecurringTemplate: false,
-    isRecurringInstance: false,
-    seriesRootUuid: null,
-  );
-}
+TaskView _task(String uuid, String description, {String? project}) =>
+    makeTask(uuid: uuid, description: description, project: project);
 
 void main() {
   testWidgets('the dependency picker lists tasks and pops the tapped uuid', (

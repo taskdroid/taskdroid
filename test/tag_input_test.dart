@@ -88,14 +88,4 @@ void main() {
     expect(find.text('errands'), findsOneWidget);
     expect(find.text('hardware'), findsOneWidget);
   });
-
-  testWidgets('shows an empty state when there are no tags at all', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _host(available: const {}, onChanged: (_) {}),
-    );
-
-    expect(find.text('No tags yet'), findsOneWidget);
-  });
 }

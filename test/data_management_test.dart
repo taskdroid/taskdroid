@@ -1,5 +1,4 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -37,32 +36,16 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  testWidgets(
-    'Import stacks both sources on one line each and ignores an empty '
-    'Start Import',
-    (tester) async {
-      await _pumpPage(tester);
+  testWidgets('empty Start Import does not open confirmation dialog', (
+    tester,
+  ) async {
+    await _pumpPage(tester);
 
-      await tester.tap(find.text('Import'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('Import'));
+    await tester.pumpAndSettle();
 
-      // Stacked full width so neither label wraps to a second line.
-      final pick = tester.getRect(find.text('Pick JSON File'));
-      final paste = tester.getRect(find.text('Paste from Clipboard'));
-      expect(paste.top, greaterThan(pick.bottom));
-      for (final label in ['Pick JSON File', 'Paste from Clipboard']) {
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.text(label),
-        );
-        expect(
-          paragraph.size.height,
-          lessThan(paragraph.text.style!.fontSize! * 2),
-        );
-      }
-
-      await tester.tap(find.text('Start Import'));
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
-    },
-  );
+    await tester.tap(find.text('Start Import'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
 }

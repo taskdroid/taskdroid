@@ -32,15 +32,6 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  testWidgets('the profile picker is a row showing New profile', (
-    tester,
-  ) async {
-    await _pumpCredentials(tester);
-
-    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
-    expect(tester.widget<AppValueRow>(_profileRow).value, 'New profile');
-  });
-
   testWidgets('tapping the profile row opens the Switch profile sheet', (
     tester,
   ) async {

@@ -7,6 +7,7 @@ import 'package:taskdroid/widgets/common/app_attribute_chip.dart';
 import 'package:taskdroid/widgets/common/app_value_row.dart';
 import 'package:taskdroid/widgets/task_editor.dart';
 
+import 'test_task.dart';
 import 'test_theme.dart';
 
 /// Opens the editor sheet from a button so `Navigator.pop` has somewhere to go.
@@ -279,35 +280,5 @@ void main() {
   });
 }
 
-TaskView _task({required List<String> depends}) {
-  return TaskView(
-    uuid: 'uuid-1',
-    description: 'Ship the release',
-    status: TaskStatus.pending,
-    project: null,
-    priority: null,
-    tags: const [],
-    entry: '2026-01-01T00:00:00Z',
-    modified: '2026-01-01T00:00:00Z',
-    due: null,
-    wait: null,
-    start: null,
-    end: null,
-    scheduled: null,
-    until: null,
-    depends: depends,
-    recurrence: null,
-    annotations: const [],
-    udas: const [],
-    urgency: 1.0,
-    isActive: false,
-    isBlocked: true,
-    isBlocking: false,
-    isWaiting: false,
-    parentUuid: null,
-    recurrenceIndex: null,
-    isRecurringTemplate: false,
-    isRecurringInstance: false,
-    seriesRootUuid: null,
-  );
-}
+TaskView _task({required List<String> depends}) =>
+    makeTask(description: 'Ship the release', depends: depends, isBlocked: true);

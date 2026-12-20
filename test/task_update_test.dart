@@ -3,44 +3,22 @@ import 'package:taskdroid/models/task_update.dart';
 import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/widgets/task_editor.dart';
 
+import 'test_task.dart';
+
 TaskView _task({
   String? project = 'work',
   String? priority = 'H',
   List<String> tags = const ['a'],
   String? due,
   List<UdaPair> udas = const [],
-}) {
-  return TaskView(
-    uuid: 'uuid-1',
-    description: 'Write the report',
-    status: TaskStatus.pending,
-    project: project,
-    priority: priority,
-    tags: tags,
-    entry: '2026-01-01T00:00:00Z',
-    modified: '2026-01-01T00:00:00Z',
-    due: due,
-    wait: null,
-    start: null,
-    end: null,
-    scheduled: null,
-    until: null,
-    depends: const [],
-    recurrence: null,
-    annotations: const [],
-    udas: udas,
-    urgency: 1.0,
-    isActive: false,
-    isBlocked: false,
-    isBlocking: false,
-    isWaiting: false,
-    parentUuid: null,
-    recurrenceIndex: null,
-    isRecurringTemplate: false,
-    isRecurringInstance: false,
-    seriesRootUuid: null,
-  );
-}
+}) => makeTask(
+  description: 'Write the report',
+  project: project,
+  priority: priority,
+  tags: tags,
+  due: due,
+  udas: udas,
+);
 
 /// An editor result that echoes [task] back unchanged, with overrides.
 TaskEditorResult _result(

@@ -4,38 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:taskdroid/services/task_repository.dart';
 import 'package:taskdroid/src/rust/api.dart';
 
-TaskView _task({required String uuid, required String description}) {
-  return TaskView(
-    uuid: uuid,
-    description: description,
-    status: TaskStatus.pending,
-    project: null,
-    priority: null,
-    tags: const [],
-    entry: '2026-01-01T00:00:00Z',
-    modified: '2026-01-01T00:00:00Z',
-    due: null,
-    wait: null,
-    start: null,
-    end: null,
-    scheduled: null,
-    until: null,
-    depends: const [],
-    recurrence: null,
-    annotations: const [],
-    udas: const [],
-    urgency: 1.0,
-    isActive: false,
-    isBlocked: false,
-    isBlocking: false,
-    isWaiting: false,
-    parentUuid: null,
-    recurrenceIndex: null,
-    isRecurringTemplate: false,
-    isRecurringInstance: false,
-    seriesRootUuid: null,
-  );
-}
+import 'test_task.dart';
+
+TaskView _task({required String uuid, required String description}) =>
+    makeTask(uuid: uuid, description: description);
 
 /// Task source whose `listTasks` answers only when the test says so.
 class _DelayedTaskSource {

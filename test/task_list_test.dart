@@ -13,6 +13,7 @@ import 'package:taskdroid/widgets/common/fade_slide_in.dart';
 import 'package:taskdroid/widgets/common/priority_dot.dart';
 import 'package:taskdroid/widgets/task_list.dart';
 
+import 'test_task.dart';
 import 'test_theme.dart';
 
 TaskView _task({
@@ -29,38 +30,21 @@ TaskView _task({
   bool isBlocked = false,
   bool isRecurringTemplate = false,
   bool isRecurringInstance = false,
-}) {
-  return TaskView(
-    uuid: uuid,
-    description: description,
-    status: TaskStatus.pending,
-    project: project,
-    priority: priority,
-    tags: tags,
-    entry: '2026-01-01T00:00:00Z',
-    modified: '2026-01-01T00:00:00Z',
-    due: due,
-    wait: null,
-    start: start,
-    end: null,
-    scheduled: null,
-    until: null,
-    depends: const [],
-    recurrence: recurrence,
-    annotations: const [],
-    udas: const [],
-    urgency: urgency,
-    isActive: isActive,
-    isBlocked: isBlocked,
-    isBlocking: false,
-    isWaiting: false,
-    parentUuid: null,
-    recurrenceIndex: null,
-    isRecurringTemplate: isRecurringTemplate,
-    isRecurringInstance: isRecurringInstance,
-    seriesRootUuid: null,
-  );
-}
+}) => makeTask(
+  uuid: uuid,
+  description: description,
+  project: project,
+  priority: priority,
+  tags: tags,
+  due: due,
+  start: start,
+  recurrence: recurrence,
+  urgency: urgency,
+  isActive: isActive,
+  isBlocked: isBlocked,
+  isRecurringTemplate: isRecurringTemplate,
+  isRecurringInstance: isRecurringInstance,
+);
 
 Widget _host({
   required AppState appState,
@@ -82,8 +66,9 @@ Widget _host({
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('virtual tags never appear in task rows', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     final taskState = TaskState();
     final task = _task(
@@ -115,7 +100,6 @@ void main() {
   testWidgets('the meta line joins project and every tag, without a +', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     final taskState = TaskState();
 
@@ -142,7 +126,6 @@ void main() {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
 
     await tester.pumpWidget(
       _host(
@@ -166,7 +149,6 @@ void main() {
   });
 
   testWidgets('a task without metadata shows no meta line', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     final taskState = TaskState();
 
@@ -180,7 +162,6 @@ void main() {
   });
 
   testWidgets('due dates are tinted by calendar day', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     final taskState = TaskState();
     final now = DateTime.now();
@@ -222,7 +203,6 @@ void main() {
   testWidgets('in selection mode a row tap toggles selection, not detail', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     final taskState = TaskState();
     taskState.toggleTaskSelection('other-uuid');
@@ -241,7 +221,6 @@ void main() {
 
   testWidgets('an active task leads its meta line with elapsed time and '
       'keeps its priority dot', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     final taskState = TaskState();
     final start = DateTime.now()
@@ -272,7 +251,6 @@ void main() {
   });
 
   testWidgets('urgency is a pill tinted by level', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     final taskState = TaskState();
 
@@ -317,7 +295,6 @@ void main() {
   testWidgets('scrolling back to the top does not replay row entrances', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
     final tasks = [
       for (var i = 0; i < 60; i++) _task(uuid: 'uuid-$i', description: 'T$i'),
     ];

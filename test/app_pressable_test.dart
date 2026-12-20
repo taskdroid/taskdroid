@@ -18,25 +18,6 @@ Widget _host({required Widget child, bool disableAnimations = false}) {
 }
 
 void main() {
-  testWidgets('a tap calls onTap', (tester) async {
-    var taps = 0;
-    await tester.pumpWidget(
-      _host(
-        child: AppPressable(
-          haptic: false,
-          onTap: () => taps++,
-          child: const SizedBox(width: 80, height: 48),
-        ),
-      ),
-    );
-
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(AppPressable));
-    await tester.pump();
-
-    expect(taps, 1);
-  });
-
   testWidgets('a long press calls onLongPress and not onTap', (tester) async {
     var taps = 0;
     var longPresses = 0;

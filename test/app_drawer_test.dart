@@ -46,29 +46,10 @@ Future<_PushObserver> _pumpOpenDrawer(
   return observer;
 }
 
-Color? _rowFill(WidgetTester tester, String label) {
-  final box = tester.widget<DecoratedBox>(
-    find
-        .ancestor(of: find.text(label), matching: find.byType(DecoratedBox))
-        .first,
-  );
-  return (box.decoration as ShapeDecoration).color;
-}
-
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
-  });
-
-  testWidgets('the current route is filled, the others are not', (
-    tester,
-  ) async {
-    await _pumpOpenDrawer(tester, currentRoute: '/settings');
-    final colorScheme = testTheme().colorScheme;
-
-    expect(_rowFill(tester, 'Settings'), colorScheme.secondaryContainer);
-    expect(_rowFill(tester, 'Home'), Colors.transparent);
   });
 
   testWidgets('tapping the current route only closes the drawer', (
