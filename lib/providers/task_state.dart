@@ -5,7 +5,6 @@ import 'package:taskdroid/models/profile.dart';
 import 'package:taskdroid/models/task_context.dart';
 import 'package:taskdroid/services/calendar_service.dart';
 import 'package:taskdroid/services/profile_storage.dart';
-import 'package:taskdroid/services/sync_isolate_service.dart';
 import 'package:taskdroid/services/task_context_service.dart';
 import 'package:taskdroid/services/task_filter_service.dart';
 import 'package:taskdroid/services/task_queue_service.dart';
@@ -26,7 +25,6 @@ class TaskState extends ChangeNotifier {
   final TaskSelectionService _selectionService = TaskSelectionService();
   final TaskQueueService _queueService = TaskQueueService();
   final CalendarService _calendarService = CalendarService();
-  final SyncIsolateService _syncService = SyncIsolateService();
 
   bool _isSyncing = false;
   String? _currentProfileId;
@@ -597,7 +595,6 @@ class TaskState extends ChangeNotifier {
   void dispose() {
     _tabService.dispose();
     _debounceFilterTimer?.cancel();
-    _syncService.dispose();
     _repo.dispose();
     super.dispose();
   }
@@ -606,12 +603,11 @@ class TaskState extends ChangeNotifier {
     _isSyncing = true;
     notifyListeners();
     try {
-      final dbDir = await resolveProfileStorageDir(profile);
-      final error = await _syncService.sync(
-        dbDir.path,
-        profile.serverUrl,
-        profile.uuid,
-        profile.secret,
+      if (_repo.currentProfileId != profile.id) return "Profile not loaded";
+      final error = await _repo.sync(
+        url: profile.serverUrl,
+        clientId: profile.uuid,
+        encryptionSecret: profile.secret,
       );
       if (error != null) return error;
 

@@ -2,16 +2,17 @@
 
 use std::sync::OnceLock;
 
-/// The value chosen on the first call to [`configure`]. ureq caches its root
-/// store after the first HTTPS request, so changing this later in the same
-/// process would have no effect; the setting is applied once at startup and
-/// changes require a restart.
+/// The value chosen on the first call to [`configure`]. The CA bundle and the
+/// environment variables pointing at it are set up once, so changing this
+/// later in the same process would have no effect; the setting is applied
+/// once at startup and changes require a restart.
 static TRUST_USER_CERTS: OnceLock<bool> = OnceLock::new();
 
-/// Prepares the native certificate store used by TaskChampion's ureq client.
+/// Prepares the native certificate store used for HTTPS.
 ///
-/// ureq loads its root certificates through `rustls-native-certs` once, on the
-/// first HTTPS request, so this must run before any sync. On Android that crate
+/// TaskChampion's sync client and the server test both use reqwest, which
+/// loads root certificates through `rustls-native-certs` each time a client
+/// is built, so this must run before any HTTPS request. On Android that crate
 /// only knows about the Termux CA bundle, so we hand it a bundle built from
 /// Android's own trust store via `SSL_CERT_FILE`.
 ///
@@ -86,7 +87,7 @@ mod android {
         match write_bundle(user_id, &bundle.pem) {
             Ok(path) => set_env("SSL_CERT_FILE", &path),
             Err(e) => {
-                // ureq trusts nothing if the bundle is unreadable, so fall back
+                // TLS trusts nothing if the bundle is unreadable, so fall back
                 // to the system store alone to keep public CAs working.
                 warn!("TLS: cannot write CA bundle ({e}); using system CAs only");
                 set_cert_dir(system_dir);
@@ -95,7 +96,7 @@ mod android {
     }
 
     /// Writes the bundle into the app's private `no_backup` directory and
-    /// confirms it can be read back through the path ureq will use.
+    /// confirms it can be read back through the path the TLS clients will use.
     ///
     /// `cache` is avoided because the system may clear it while the app runs,
     /// before the first sync reads the bundle.
@@ -136,7 +137,7 @@ mod android {
         // SAFETY: `set_var` is unsound if another thread reads or writes the
         // environment concurrently. The Flutter/Dart threads already running
         // in this process do not touch it, and the first call to `configure`
-        // runs before any HTTPS request can make ureq read it.
+        // runs before any HTTPS request can read it.
         unsafe {
             std::env::set_var(var, value);
         }

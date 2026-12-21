@@ -394,6 +394,32 @@ class TaskRepository {
     }
   }
 
+  /// Syncs the loaded profile with its sync server. Returns an error message,
+  /// or null on success.
+  ///
+  /// Sync goes through the same [TaskManager] as everything else. TaskChampion
+  /// holds a write transaction for the whole sync, so a second replica on the
+  /// same database would not make the list usable meanwhile; its queries would
+  /// fail with "database is locked" after SQLite's busy timeout. Through one
+  /// manager they wait for the sync instead.
+  Future<String?> sync({
+    required String url,
+    required String clientId,
+    required String encryptionSecret,
+  }) async {
+    if (_taskManager == null) return "Profile not loaded";
+    try {
+      await _taskManager!.sync_(
+        url: url,
+        clientId: clientId,
+        encryptionSecret: encryptionSecret,
+      );
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
   // --- dispose
   void dispose() {
     _taskByUuid.clear();

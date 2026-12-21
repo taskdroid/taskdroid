@@ -104,10 +104,10 @@ impl<'a> TaskSpec<'a> {
     fn build(self) -> taskchampion::Task {
         use std::str::FromStr;
 
-        let mut replica = Replica::new(StorageConfig::InMemory.into_storage().unwrap());
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
         let uuid = Uuid::new_v4();
-        let mut task = replica.create_task(uuid, &mut ops).unwrap();
+        let mut task = block_on(replica.create_task(uuid, &mut ops)).unwrap();
         task.set_description(self.description.to_string(), &mut ops)
             .unwrap();
         task.set_status(self.status, &mut ops).unwrap();
@@ -150,8 +150,8 @@ impl<'a> TaskSpec<'a> {
                 .unwrap();
         }
 
-        replica.commit_operations(ops).unwrap();
-        replica.get_task(uuid).unwrap().unwrap()
+        block_on(replica.commit_operations(ops)).unwrap();
+        block_on(replica.get_task(uuid)).unwrap().unwrap()
     }
 }
 
@@ -2184,8 +2184,7 @@ fn tw_test_tw262_proj_isnt_spaces_parenthesis_double() {
 fn stored_task(ctx: &mut TestContext, uuid: &str) -> taskchampion::Task {
     let replica = ctx.state.replica.as_mut().expect("replica");
     let task_uuid = uuid.parse::<taskchampion::Uuid>().expect("parse uuid");
-    replica
-        .get_task(task_uuid)
+    block_on(replica.get_task(task_uuid))
         .expect("get task")
         .expect("task exists")
 }

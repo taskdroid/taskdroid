@@ -23,12 +23,12 @@ fn make_tc_task(ctx: &mut TestContext, props: &[(&str, &str)]) -> String {
     let replica = ctx.state.replica.as_mut().expect("replica");
     let uuid = Uuid::new_v4();
     let mut ops = Operations::new();
-    let mut task = replica.create_task(uuid, &mut ops).expect("create_task");
+    let mut task = block_on(replica.create_task(uuid, &mut ops)).expect("create_task");
     for (k, v) in props {
         task.set_value(*k, Some(v.to_string()), &mut ops)
             .expect("set_value");
     }
-    replica.commit_operations(ops).expect("commit");
+    block_on(replica.commit_operations(ops)).expect("commit");
     uuid.to_string()
 }
 

@@ -481,21 +481,23 @@ fn import_annotations(map: &Map<String, Value>) -> Result<Vec<TaskAnnotation>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::replica::{Replica, Storage};
+    use crate::test_support::block_on;
     use taskchampion::{
-        Annotation, Operations, Replica, StorageConfig, Uuid,
+        Annotation, Operations, Uuid,
         chrono::{Duration, TimeZone},
     };
 
     fn replica_with(tasks: impl FnOnce(&mut Replica, &mut Operations)) -> Replica {
-        let mut replica = Replica::new(StorageConfig::InMemory.into_storage().unwrap());
+        let mut replica = Replica::new(Storage::in_memory());
         let mut ops = Operations::new();
         tasks(&mut replica, &mut ops);
-        replica.commit_operations(ops).unwrap();
+        block_on(replica.commit_operations(ops)).unwrap();
         replica
     }
 
     fn get(replica: &mut Replica, uuid: Uuid) -> Task {
-        replica.get_task(uuid).unwrap().unwrap()
+        block_on(replica.get_task(uuid)).unwrap().unwrap()
     }
 
     fn entry_time() -> DateTime<Utc> {
@@ -510,7 +512,7 @@ mod tests {
     fn exports_flat_taskwarrior_fields() {
         let additions = Uuid::new_v4();
         let mut replica = replica_with(|replica, ops| {
-            let mut task = replica.create_task(additions, ops).unwrap();
+            let mut task = block_on(replica.create_task(additions, ops)).unwrap();
             task.set_description("Buy milk".into(), ops).unwrap();
             task.set_status(TcStatus::Pending, ops).unwrap();
             task.set_entry(Some(entry_time()), ops).unwrap();
@@ -560,10 +562,10 @@ mod tests {
         let first = Uuid::new_v4();
         let second = Uuid::new_v4();
         let mut replica = replica_with(|replica, ops| {
-            let mut task = replica.create_task(first, ops).unwrap();
+            let mut task = block_on(replica.create_task(first, ops)).unwrap();
             task.set_description("first".into(), ops).unwrap();
             task.set_status(TcStatus::Pending, ops).unwrap();
-            let mut dependent = replica.create_task(second, ops).unwrap();
+            let mut dependent = block_on(replica.create_task(second, ops)).unwrap();
             dependent.set_description("second".into(), ops).unwrap();
             dependent.set_status(TcStatus::Pending, ops).unwrap();
             dependent.add_dependency(first, ops).unwrap();
@@ -579,7 +581,7 @@ mod tests {
     fn exports_recurrence_linkage_and_only_user_tags() {
         let template = Uuid::new_v4();
         let mut replica = replica_with(|replica, ops| {
-            let mut task = replica.create_task(template, ops).unwrap();
+            let mut task = block_on(replica.create_task(template, ops)).unwrap();
             task.set_description("Water plants".into(), ops).unwrap();
             task.set_status(TcStatus::Recurring, ops).unwrap();
             task.set_due(Some(entry_time()), ops).unwrap();
@@ -612,7 +614,7 @@ mod tests {
         let parent = Uuid::new_v4();
         let child = Uuid::new_v4();
         let mut replica = replica_with(|replica, ops| {
-            let mut task = replica.create_task(child, ops).unwrap();
+            let mut task = block_on(replica.create_task(child, ops)).unwrap();
             task.set_description("Water plants".into(), ops).unwrap();
             task.set_status(TcStatus::Pending, ops).unwrap();
             task.set_value("parent", Some(parent.to_string()), ops)
@@ -634,7 +636,7 @@ mod tests {
         let second = Uuid::from_str("22222222-2222-2222-2222-222222222222").unwrap();
         let mut replica = replica_with(|replica, ops| {
             for (uuid, description) in [(first, "first"), (second, "second")] {
-                let mut task = replica.create_task(uuid, ops).unwrap();
+                let mut task = block_on(replica.create_task(uuid, ops)).unwrap();
                 task.set_description(description.into(), ops).unwrap();
                 task.set_status(TcStatus::Pending, ops).unwrap();
             }
@@ -658,7 +660,7 @@ mod tests {
     fn exports_uda_types_from_taskrc() {
         let uuid = Uuid::new_v4();
         let mut replica = replica_with(|replica, ops| {
-            let mut task = replica.create_task(uuid, ops).unwrap();
+            let mut task = block_on(replica.create_task(uuid, ops)).unwrap();
             task.set_description("typed attributes".into(), ops)
                 .unwrap();
             task.set_status(TcStatus::Pending, ops).unwrap();
