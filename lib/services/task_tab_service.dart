@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/services/task_filter_service.dart';
+import 'package:taskdroid/services/task_query_language.dart';
 import 'package:taskdroid/src/rust/api.dart';
 import 'package:uuid/uuid.dart';
 
@@ -187,11 +189,17 @@ class TaskTabService {
     );
   }
 
+  /// Everything [tab] filters on, as one search query.
+  String tabQuery(FilterTab tab) {
+    final filterService = TaskFilterService();
+    applyTab(tab, filterService);
+    return filterService.buildFilterQuery();
+  }
+
   // --- legacy migration helpers
   String migratedSearchQuery(FilterTab tab) {
     final fragments = <String>[];
     final search = tab.searchQuery.trim();
-    if (search.isNotEmpty) fragments.add(search);
 
     final includeStatuses = decodeStatuses(tab.includeStatuses) ?? {};
     final includeStatusFragments = includeStatuses
@@ -220,7 +228,11 @@ class TaskTabService {
     final excludeFlags = decodeFlags(tab.excludeFlags) ?? {};
     fragments.addAll(excludeFlags.map((flag) => '-${flagQueryToken(flag)}'));
 
-    return fragments.join(' ');
+    if (fragments.isEmpty) return search;
+    return [
+      if (search.isNotEmpty) asQueryOperand(search),
+      ...fragments,
+    ].join(' ');
   }
 
   String flagQueryToken(TaskVirtualFlag flag) => flag.name.toLowerCase();
