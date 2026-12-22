@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget setups are stored by widget id, and a restored widget gets a new
+     id. Leaving them out makes restored widgets ask to be set up again. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="home_widgets.xml" />
+</full-backup-content>

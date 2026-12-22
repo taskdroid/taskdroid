@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskdroid/models/profile.dart';
 import 'package:taskdroid/services/credentials_storage.dart';
+import 'package:taskdroid/services/home_widget_service.dart';
 import 'package:taskdroid/services/profile_storage.dart';
 import 'package:taskdroid/src/rust/api.dart';
 
@@ -14,6 +16,9 @@ class ProfileState extends ChangeNotifier {
   bool _isLoaded = false;
   bool get isLoaded => _isLoaded;
 
+  /// Completes once the saved profiles have been read.
+  late final Future<void> loaded;
+
   List<Profile> get profiles => _profiles;
   String? get currentProfileId => _currentProfileId;
 
@@ -21,7 +26,8 @@ class ProfileState extends ChangeNotifier {
       _profiles.where((p) => p.id == _currentProfileId).firstOrNull;
 
   ProfileState() {
-    _loadProfiles();
+    loaded = _loadProfiles();
+    unawaited(loaded.then((_) => migrateLegacyProfileDirectories(_profiles)));
   }
 
   Future<void> _loadProfiles() async {
@@ -29,10 +35,6 @@ class ProfileState extends ChangeNotifier {
     _currentProfileId = await CredentialsStorage.loadCurrentProfileId();
     _isLoaded = true;
     notifyListeners();
-
-    if (_profiles.isNotEmpty) {
-      await migrateLegacyProfileDirectories(_profiles);
-    }
   }
 
   Future<void> addProfile(Profile profile) async {
@@ -101,6 +103,7 @@ class ProfileState extends ChangeNotifier {
       await CredentialsStorage.saveCurrentProfileId(null);
     }
     await CredentialsStorage.saveProfiles(_profiles);
+    await HomeWidgetService().clearProfile(profileId);
 
     // Clean up persisted filter tabs for this profile
     try {

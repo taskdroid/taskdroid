@@ -10,6 +10,7 @@ import 'package:taskdroid/views/home.dart';
 import 'package:taskdroid/views/credentials.dart';
 import 'package:taskdroid/views/settings.dart';
 import 'package:taskdroid/views/data_management.dart';
+import 'package:taskdroid/views/widget_config.dart';
 import 'package:taskdroid/theme/app_theme.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 
@@ -32,6 +33,29 @@ Future<void> main() async {
         ChangeNotifierProvider(create: (context) => TaskState()),
       ],
       child: const MyApp(),
+    ),
+  );
+}
+
+/// Entry point of the Android widget setup screen (`WidgetConfigActivity`).
+@pragma('vm:entry-point')
+Future<void> widgetConfigMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await RustLib.init();
+
+  runApp(
+    ChangeNotifierProvider(
+      create: (context) => AppState(),
+      child: Consumer<AppState>(
+        builder: (context, appState, _) => MaterialApp(
+          title: 'Taskdroid',
+          debugShowCheckedModeBanner: false,
+          theme: buildAppTheme(Brightness.light),
+          darkTheme: buildAppTheme(Brightness.dark),
+          themeMode: appState.isDarkTheme ? ThemeMode.dark : ThemeMode.light,
+          home: const WidgetConfigPage(),
+        ),
+      ),
     ),
   );
 }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Taskdroid</string>
+    <string name="widget_task_list_label">Task list</string>
+    <string name="widget_task_list_description">Tasks from a profile, context and filter you pick</string>
+    <string name="widget_quick_add_label">Quick add</string>
+    <string name="widget_quick_add_description">Add a task to a profile and context you pick</string>
+    <string name="widget_add_task">Add task</string>
+    <string name="widget_no_tasks">No tasks</string>
+    <string name="widget_set_up">Set up</string>
+    <string name="widget_tap_to_set_up">Tap to set up</string>
+    <string name="widget_preview_task_1">Pay the electricity bill</string>
+    <string name="widget_preview_due_1">Today</string>
+    <string name="widget_preview_task_2">Book train tickets</string>
+    <string name="widget_preview_due_2">Tomorrow</string>
+    <string name="widget_preview_task_3">Water the plants</string>
+</resources>
