@@ -1,24 +1,83 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:taskdroid/models/task_dates.dart';
 import 'package:taskdroid/models/task_virtual_flags.dart';
 import 'package:taskdroid/providers/app_state.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/src/rust/api.dart';
+import 'package:taskdroid/theme/status_colors.dart';
+import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/views/task_detail.dart';
+import 'package:taskdroid/widgets/common/app_pressable.dart';
+import 'package:taskdroid/widgets/common/fade_slide_in.dart';
+import 'package:taskdroid/widgets/common/priority_dot.dart';
+import 'package:taskdroid/widgets/task_action_snackbar.dart';
 
-class TaskList extends StatelessWidget {
-  const TaskList({super.key, required this.tasks});
+class TaskListView extends StatefulWidget {
+  const TaskListView({super.key, required this.tasks, required this.onRefresh});
 
   final List<TaskView> tasks;
+  final Future<void> Function() onRefresh;
+
+  @override
+  State<TaskListView> createState() => _TaskListViewState();
+}
+
+class _TaskListViewState extends State<TaskListView> {
+  /// Rows that have already played their entrance. The list disposes rows
+  /// scrolled out of its cache, so without this, scrolling back to the top
+  /// rebuilds the first rows and replays their fade.
+  final _shown = <String>{};
+
+  /// Row index by uuid, for [SliverChildBuilderDelegate.findChildIndexCallback].
+  late Map<String, int> _indexOf = _indexTasks();
+
+  Map<String, int> _indexTasks() => {
+    for (final (i, task) in widget.tasks.indexed) task.uuid: i,
+  };
+
+  @override
+  void didUpdateWidget(TaskListView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.tasks, widget.tasks)) _indexOf = _indexTasks();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
-      itemCount: tasks.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, index) => TaskListItem(task: tasks[index]),
+    final tasks = widget.tasks;
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) => Padding(
+                  key: ValueKey(tasks[index].uuid),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AppSpace.sm / 2,
+                  ),
+                  child: FadeSlideIn(
+                    index: index,
+                    animate: _shown.add(tasks[index].uuid),
+                    child: TaskListItem(task: tasks[index]),
+                  ),
+                ),
+                childCount: tasks.length,
+                // Keeps a row's state when rows above it are removed, so
+                // the rows below do not replay their entrance.
+                findChildIndexCallback: (key) =>
+                    _indexOf[(key as ValueKey<String>).value],
+              ),
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 120)),
+        ],
+      ),
     );
   }
 }
@@ -38,126 +97,104 @@ class TaskListItem extends StatelessWidget {
     final isSelected = taskState.selectedTaskUuids.contains(task.uuid);
     final isSelectionMode = taskState.isSelectionMode;
 
-    final borderRadius = BorderRadius.circular(16);
+    final meta = _buildMetadata(task, theme);
+    final isActive = task.isActive && !isSelectionMode;
 
-    final tile = Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: borderRadius,
-        side: BorderSide(
-          color: isSelected
-              ? colorScheme.primary
-              : colorScheme.outlineVariant.withValues(alpha: 0.5),
-          width: isSelected ? 2 : 1,
+    // An active task's card carries a light primary wash so it stands out
+    // in the list without another solid accent.
+    final cardColor = isSelected
+        ? colorScheme.primaryContainer
+        : isActive
+        ? Color.alphaBlend(
+            colorScheme.primary.withValues(alpha: 0.12),
+            colorScheme.surfaceContainerLow,
+          )
+        : colorScheme.surfaceContainerLow;
+
+    final tile = AppPressable(
+      onTap: () {
+        if (isSelectionMode) {
+          taskState.toggleTaskSelection(task.uuid);
+          return;
+        }
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => TaskDetailPage(taskUuid: task.uuid),
+          ),
+        );
+      },
+      onLongPress: () => taskState.toggleTaskSelection(task.uuid),
+      child: Container(
+        constraints: BoxConstraints(
+          minHeight: meta == null ? AppRow.single : AppRow.twoLine,
         ),
-      ),
-      color: isSelected ? colorScheme.primaryContainer : colorScheme.surface,
-      clipBehavior: Clip.antiAlias, // Ensures InkWell respects border radius
-      child: InkWell(
-        onTap: () {
-          if (isSelectionMode) {
-            taskState.toggleTaskSelection(task.uuid);
-            return;
-          }
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => TaskDetailPage(taskUuid: task.uuid),
-            ),
-          );
-        },
-        onLongPress: () => taskState.toggleTaskSelection(task.uuid),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2, right: 12),
-                child: Icon(
-                  isSelected ? Icons.check_circle : Icons.circle_outlined,
-                  size: 22,
-                  color: isSelected ? colorScheme.primary : colorScheme.outline,
-                ),
-              ),
-
-              // Text Content
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            task.description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              height: 1.2,
-                            ),
-                          ),
-                        ),
-                        if (task.isActive) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.shade600,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: const Icon(
-                              Icons.play_arrow_rounded,
-                              size: 16,
-                              color: Colors.black,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _buildMetadata(
-                        task,
-                        showBuiltinTags: appState.showBuiltinTagsInTaskList,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-
-              // Urgency Pill
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _urgencyColor(
-                    task.urgency,
-                    colorScheme,
-                  ).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  task.urgency.toStringAsFixed(1),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: _urgencyColor(task.urgency, colorScheme),
-                    fontWeight: FontWeight.w700,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.lg,
+          vertical: AppSpace.sm + AppSpace.xs / 2,
+        ),
+        decoration: BoxDecoration(
+          color: cardColor,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Fixed slot, centred on the first title line.
+            SizedBox(
+              width: 20,
+              child: Padding(
+                padding: const EdgeInsets.only(top: AppSpace.xs),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: _leadingMark(
+                    colorScheme: colorScheme,
+                    isSelectionMode: isSelectionMode,
+                    isSelected: isSelected,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          task.description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpace.sm),
+                      _UrgencyPill(urgency: task.urgency),
+                    ],
+                  ),
+                  if (meta != null) ...[
+                    const SizedBox(height: AppSpace.xs),
+                    // Two lines, so tags at the end of a long meta line
+                    // wrap instead of being cut off.
+                    Text.rich(
+                      meta,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -188,39 +225,34 @@ class TaskListItem extends StatelessWidget {
         if (action == SwipeAction.delete) {
           final error = await taskState.deleteTask(task.uuid);
           if (!context.mounted) return error == null;
-          _showSnack(
+          showTaskActionSnackBar(
             context,
-            error ?? 'Task deleted',
-            taskState,
-            canUndo: error == null,
+            error: error,
+            success: 'Task deleted',
+            onUndo: taskState.undo,
           );
           if (error == null) {
-            unawaited(taskState.refreshPendingTasks());
+            await taskState.refreshPendingTasks();
             unawaited(taskState.refreshAutocompleteData());
           }
           return error == null;
         }
 
         if (task.isRecurringTemplate) {
-          _showSnack(
-            context,
-            'Recurring series templates cannot be completed. Delete the series or set Repeat Until instead.',
-            taskState,
-            canUndo: false,
-          );
+          showTaskActionSnackBar(context, error: recurringTemplateDoneMessage);
           return false;
         }
 
         final error = await taskState.markTaskDone(task.uuid);
         if (!context.mounted) return error == null;
-        _showSnack(
+        showTaskActionSnackBar(
           context,
-          error ?? 'Task done',
-          taskState,
-          canUndo: error == null,
+          error: error,
+          success: 'Task done',
+          onUndo: taskState.undo,
         );
         if (error == null) {
-          unawaited(taskState.refreshPendingTasks());
+          await taskState.refreshPendingTasks();
           unawaited(taskState.refreshAutocompleteData());
         }
         return error == null;
@@ -229,61 +261,104 @@ class TaskListItem extends StatelessWidget {
     );
   }
 
-  String _buildMetadata(TaskView task, {required bool showBuiltinTags}) {
-    final parts = <String>[];
-
-    if (task.project != null && task.project!.isNotEmpty) {
-      parts.add(task.project!);
+  Widget _leadingMark({
+    required ColorScheme colorScheme,
+    required bool isSelectionMode,
+    required bool isSelected,
+  }) {
+    if (isSelectionMode) {
+      return Icon(
+        isSelected ? Icons.check_circle : Icons.circle_outlined,
+        size: 20,
+        color: isSelected ? colorScheme.primary : colorScheme.outline,
+      );
     }
 
-    final tags = visibleTaskTags(task.tags, showStateTags: showBuiltinTags);
-    if (tags.isNotEmpty) {
-      parts.add(tags.join(', '));
-    }
-
-    if (task.due != null) {
-      parts.add(_formatDate(task.due!));
-    }
-
-    if (task.recurrence != null && task.recurrence!.isNotEmpty) {
-      if (task.isRecurringInstance) {
-        parts.add('Instance - ${task.recurrence!}');
-      } else if (task.isRecurringTemplate) {
-        parts.add('Series - ${task.recurrence!}');
-      } else {
-        parts.add('Repeats ${task.recurrence!}');
-      }
-    }
-
-    if (parts.isEmpty) {
-      return 'No metadata';
-    }
-
-    return parts.join(' • ');
+    // Active tasks keep their priority mark; activity is shown by the card
+    // wash and the play-icon "12m" lead of the meta line instead.
+    return PriorityDot(priority: task.priority);
   }
 
-  void _showSnack(
-    BuildContext context,
-    String message,
-    TaskState taskState, {
-    required bool canUndo,
-  }) {
-    final theme = Theme.of(context);
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: theme.colorScheme.inverseSurface,
-        action: canUndo
-            ? SnackBarAction(
-                label: 'Undo',
-                textColor: theme.colorScheme.onInverseSurface,
-                onPressed: () => taskState.undo(),
-              )
+  /// Up to two lines, most time-critical first: how long an active task has been
+  /// running, the due date, the project, the tags, then recurrence and
+  /// blocked state. Tags carry their own colour instead of a `+` prefix.
+  /// `null` when there is nothing to show.
+  TextSpan? _buildMetadata(TaskView task, ThemeData theme) {
+    final colorScheme = theme.colorScheme;
+    final parts = <InlineSpan>[];
+
+    void add(String text, {Color? color, FontWeight? weight, IconData? icon}) {
+      if (parts.isNotEmpty) parts.add(const TextSpan(text: ' · '));
+      // An inline Material icon rather than a symbol character: Android
+      // draws "▶" as a colour emoji.
+      if (icon != null) {
+        parts.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Icon(icon, size: 16, color: color),
+          ),
+        );
+      }
+      parts.add(
+        TextSpan(
+          text: text,
+          style: color == null && weight == null
+              ? null
+              : TextStyle(color: color, fontWeight: weight),
+        ),
+      );
+    }
+
+    final start = task.start;
+    if (task.isActive && start != null && start.isNotEmpty) {
+      add(
+        formatElapsed(start),
+        color: colorScheme.primary,
+        weight: FontWeight.w700,
+        icon: Icons.play_arrow_rounded,
+      );
+    }
+
+    final due = task.due;
+    if (due != null && due.isNotEmpty) {
+      final tone = dueToneFor(due);
+      add(
+        formatTaskDate(due),
+        color: _dueColor(tone, colorScheme),
+        weight: tone == DueTone.overdue || tone == DueTone.today
+            ? FontWeight.w600
             : null,
-      ),
-    );
+      );
+    }
+
+    final project = task.project;
+    if (project != null && project.isNotEmpty) {
+      add(project);
+    }
+
+    final tags = userTags(task.tags);
+    if (tags.isNotEmpty) {
+      add(tags.join(' '), color: colorScheme.tertiary);
+    }
+
+    final recurrence = task.recurrence;
+    if (recurrence != null && recurrence.isNotEmpty) {
+      add(task.isRecurringTemplate ? 'Series $recurrence' : '↻ $recurrence');
+    }
+
+    if (task.isBlocked) {
+      add('Blocked');
+    }
+
+    return parts.isEmpty ? null : TextSpan(children: parts);
+  }
+
+  Color _dueColor(DueTone tone, ColorScheme colorScheme) {
+    return switch (tone) {
+      DueTone.overdue => colorScheme.error,
+      DueTone.today => AppStatusColors.warning(colorScheme),
+      _ => colorScheme.onSurfaceVariant,
+    };
   }
 
   Widget _buildSwipeBackground(
@@ -308,10 +383,10 @@ class TaskListItem extends StatelessWidget {
 
     return Container(
       alignment: alignment,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -321,9 +396,11 @@ class TaskListItem extends StatelessWidget {
               text,
               style: TextStyle(color: iconColor, fontWeight: FontWeight.bold),
             ),
-          if (alignment == Alignment.centerRight) const SizedBox(width: 8),
+          if (alignment == Alignment.centerRight)
+            const SizedBox(width: AppSpace.sm),
           Icon(icon, color: iconColor),
-          if (alignment == Alignment.centerLeft) const SizedBox(width: 8),
+          if (alignment == Alignment.centerLeft)
+            const SizedBox(width: AppSpace.sm),
           if (alignment == Alignment.centerLeft)
             Text(
               text,
@@ -333,54 +410,53 @@ class TaskListItem extends StatelessWidget {
       ),
     );
   }
+}
 
-  static String _formatDate(String dateStr) {
-    try {
-      final date = DateTime.parse(dateStr).toLocal();
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final target = DateTime(date.year, date.month, date.day);
+/// The task's urgency as a small tinted pill on the title line: red from 20,
+/// amber from 10, neutral below. Tinted rather than solid so it never
+/// competes with the screen's one accent.
+class _UrgencyPill extends StatelessWidget {
+  const _UrgencyPill({required this.urgency});
 
-      final hasTime = date.hour != 0 || date.minute != 0;
-      final timeSuffix = hasTime
-          ? ' ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}'
-          : '';
+  final double urgency;
 
-      if (target == today) return 'Today$timeSuffix';
-      if (target == today.add(const Duration(days: 1))) {
-        return 'Tomorrow$timeSuffix';
-      }
-
-      const monthNames = [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ];
-      final month = monthNames[date.month - 1];
-
-      if (date.year == now.year) {
-        return '${date.day} $month$timeSuffix';
-      }
-
-      return '${date.day} $month ${date.year}$timeSuffix';
-    } catch (_) {
-      return dateStr;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final Color foreground;
+    final Color background;
+    if (urgency >= 20) {
+      foreground = colorScheme.error;
+      background = colorScheme.error.withValues(alpha: 0.16);
+    } else if (urgency >= 10) {
+      foreground = AppStatusColors.warning(colorScheme);
+      background = foreground.withValues(alpha: 0.16);
+    } else {
+      foreground = colorScheme.onSurfaceVariant;
+      background = colorScheme.surfaceContainerHighest;
     }
-  }
 
-  Color _urgencyColor(double urgency, ColorScheme colorScheme) {
-    if (urgency >= 20) return colorScheme.error;
-    if (urgency >= 10) return colorScheme.tertiary;
-    if (urgency >= 5) return Colors.amber.shade600;
-    return colorScheme.onSurfaceVariant;
+    return DecoratedBox(
+      key: const ValueKey('urgency-pill'),
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        color: background,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.sm,
+          vertical: AppSpace.xs / 2,
+        ),
+        child: Text(
+          urgency.toStringAsFixed(1),
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: foreground,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
   }
 }

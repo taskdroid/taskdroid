@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:taskdroid/theme/tokens.dart';
+import 'package:taskdroid/widgets/common/app_pressable.dart';
 
 /// A compact, chip-shaped attribute editor: [icon] + [label] when unset,
 /// [icon] + [value] on the primary container when set, plus a clear affordance
@@ -45,13 +46,15 @@ class AppAttributeChip extends StatelessWidget {
       style: theme.textTheme.labelLarge?.copyWith(color: foreground),
     );
 
-    return _Pressable(
+    return AppPressable(
       onTap: onTap,
       child: Container(
         constraints: const BoxConstraints(minHeight: 36),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.md,
-          vertical: AppSpace.sm,
+        padding: EdgeInsetsDirectional.only(
+          start: AppSpace.md,
+          end: isSet && onClear != null ? 0 : AppSpace.md,
+          top: AppSpace.sm,
+          bottom: AppSpace.sm,
         ),
         decoration: BoxDecoration(
           color: isSet ? colorScheme.primaryContainer : Colors.transparent,
@@ -68,55 +71,20 @@ class AppAttributeChip extends StatelessWidget {
             Icon(icon, size: 16, color: foreground),
             const SizedBox(width: AppSpace.sm),
             if (expand) Expanded(child: text) else Flexible(child: text),
-            if (isSet && onClear != null) ...[
-              const SizedBox(width: AppSpace.xs),
+            if (isSet && onClear != null)
               GestureDetector(
                 onTap: onClear,
                 behavior: HitTestBehavior.opaque,
-                child: Icon(Icons.close, size: 16, color: foreground),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    start: AppSpace.sm,
+                    end: AppSpace.md,
+                  ),
+                  child: Icon(Icons.close, size: 18, color: foreground),
+                ),
               ),
-            ],
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Tap feedback: scales down to [AppMotion.pressScale] while pressed.
-///
-/// Private for now; lift it into `lib/widgets/common/` when a second caller
-/// needs the same behaviour.
-class _Pressable extends StatefulWidget {
-  const _Pressable({required this.child, required this.onTap});
-
-  final Widget child;
-  final VoidCallback onTap;
-
-  @override
-  State<_Pressable> createState() => _PressableState();
-}
-
-class _PressableState extends State<_Pressable> {
-  bool _pressed = false;
-
-  void _setPressed(bool pressed) {
-    if (_pressed == pressed) return;
-    setState(() => _pressed = pressed);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.onTap,
-      onTapDown: (_) => _setPressed(true),
-      onTapUp: (_) => _setPressed(false),
-      onTapCancel: () => _setPressed(false),
-      child: AnimatedScale(
-        scale: _pressed ? AppMotion.pressScale : 1,
-        duration: AppMotion.of(context, AppMotion.fast),
-        curve: AppMotion.standard,
-        child: widget.child,
       ),
     );
   }

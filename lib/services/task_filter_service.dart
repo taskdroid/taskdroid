@@ -1,5 +1,5 @@
 import 'package:taskdroid/models/filter_tab.dart';
-import 'package:taskdroid/services/task_queue_service.dart';
+import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/services/task_query_language.dart';
 import 'package:taskdroid/src/rust/api.dart';
 
@@ -34,53 +34,35 @@ class TaskFilterService {
     _cachedFilteredTasks = null;
   }
 
+  // Filter sets are replaced, never mutated in place, so a widget holding the
+  // old set sees a new instance.
+  static Set<String> _toggled(Set<String> values, String value) {
+    final copy = Set<String>.from(values);
+    if (!copy.remove(value)) copy.add(value);
+    return copy;
+  }
+
   void toggleTag(String tag) {
-    final include = Set<String>.from(_includeTags);
-    if (include.contains(tag)) {
-      include.remove(tag);
-    } else {
-      include.add(tag);
-    }
-    _includeTags = include;
+    _includeTags = _toggled(_includeTags, tag);
     _cachedFilteredTasks = null;
   }
 
   void toggleProject(String project) {
-    final include = Set<String>.from(_includeProjects);
-    if (include.contains(project)) {
-      include.remove(project);
-    } else {
-      include.add(project);
-    }
-    _includeProjects = include;
+    _includeProjects = _toggled(_includeProjects, project);
     _cachedFilteredTasks = null;
   }
 
   void toggleExcludedTag(String tag) {
-    final exclude = Set<String>.from(_excludeTags);
-    final include = Set<String>.from(_includeTags);
-    if (exclude.contains(tag)) {
-      exclude.remove(tag);
-    } else {
-      exclude.add(tag);
-      include.remove(tag);
-    }
-    _excludeTags = exclude;
-    _includeTags = include;
+    _excludeTags = _toggled(_excludeTags, tag);
+    _includeTags = Set<String>.from(_includeTags);
+    if (_excludeTags.contains(tag)) _includeTags.remove(tag);
     _cachedFilteredTasks = null;
   }
 
   void toggleExcludedProject(String project) {
-    final exclude = Set<String>.from(_excludeProjects);
-    final include = Set<String>.from(_includeProjects);
-    if (exclude.contains(project)) {
-      exclude.remove(project);
-    } else {
-      exclude.add(project);
-      include.remove(project);
-    }
-    _excludeProjects = exclude;
-    _includeProjects = include;
+    _excludeProjects = _toggled(_excludeProjects, project);
+    _includeProjects = Set<String>.from(_includeProjects);
+    if (_excludeProjects.contains(project)) _includeProjects.remove(project);
     _cachedFilteredTasks = null;
   }
 
@@ -121,37 +103,38 @@ class TaskFilterService {
 
   // --- query building
   String buildFilterQuery() {
-    final parts = <String>[];
-    final incTags = includeTags;
-    final excTags = excludeTags;
-    final incProjs = includeProjects;
-    final excProjs = excludeProjects;
-
-    if (incTags.isNotEmpty) {
-      final quoted = incTags.map(_quoteToken);
-      if (tagMatchMode == FilterMatchMode.or) {
-        parts.add('(${quoted.map((t) => '+$t').join(' or ')})');
-      } else {
-        parts.addAll(quoted.map((t) => '+$t'));
-      }
-    }
-    for (final tag in excTags) {
-      parts.add('-${_quoteToken(tag)}');
-    }
-    if (incProjs.isNotEmpty) {
-      final quoted = incProjs.map(_quoteToken);
-      if (projectMatchMode == FilterMatchMode.or) {
-        parts.add('(${quoted.map((p) => 'project:$p').join(' or ')})');
-      } else {
-        parts.addAll(quoted.map((p) => 'project:$p'));
-      }
-    }
-    for (final project in excProjs) {
-      parts.add('-project:${_quoteToken(project)}');
-    }
+    final parts = [
+      ..._filterTerms(includeTags, excludeTags, tagMatchMode, '+', '-'),
+      ..._filterTerms(
+        includeProjects,
+        excludeProjects,
+        projectMatchMode,
+        'project:',
+        '-project:',
+      ),
+    ];
     final userQuery = _searchQuery.trim();
     if (userQuery.isNotEmpty) parts.add(userQuery);
     return parts.isEmpty ? '' : parts.join(' ');
+  }
+
+  // Query terms for one include/exclude pair; [mode] joins the included ones.
+  List<String> _filterTerms(
+    Set<String> include,
+    Set<String> exclude,
+    FilterMatchMode mode,
+    String includePrefix,
+    String excludePrefix,
+  ) {
+    final included = include.map((v) => '$includePrefix${_quoteToken(v)}');
+    return [
+      if (included.isNotEmpty)
+        if (mode == FilterMatchMode.or)
+          '(${included.join(' or ')})'
+        else
+          ...included,
+      for (final value in exclude) '$excludePrefix${_quoteToken(value)}',
+    ];
   }
 
   // quote token values for the rust query parser.
@@ -187,67 +170,50 @@ class TaskFilterService {
   // --- client-side matching
   bool matchesTaskFilters(TaskView task, DateTime nowUtc) {
     final taskTags = task.tags.map((t) => t.toLowerCase()).toSet();
-
-    final incTags = includeTags;
-    if (incTags.isNotEmpty) {
-      if (tagMatchMode == FilterMatchMode.or) {
-        if (!incTags.any((t) => taskTags.contains(t.toLowerCase()))) {
-          return false;
-        }
-      } else {
-        if (!incTags.every((t) => taskTags.contains(t.toLowerCase()))) {
-          return false;
-        }
-      }
-    }
-    for (final tag in excludeTags) {
-      if (taskTags.contains(tag.toLowerCase())) return false;
+    if (!_passes(
+      includeTags,
+      excludeTags,
+      tagMatchMode,
+      (t) => taskTags.contains(t.toLowerCase()),
+    )) {
+      return false;
     }
 
-    final incProjs = includeProjects;
-    if (incProjs.isNotEmpty) {
-      final project = task.project;
-      if (project == null || project.isEmpty) return false;
-      final lowerProject = project.toLowerCase();
-      if (projectMatchMode == FilterMatchMode.or) {
-        if (!incProjs.any(
-          (p) =>
-              lowerProject == p.toLowerCase() ||
-              lowerProject.startsWith('${p.toLowerCase()}.'),
-        )) {
-          return false;
-        }
-      } else {
-        if (!incProjs.every(
-          (p) =>
-              lowerProject == p.toLowerCase() ||
-              lowerProject.startsWith('${p.toLowerCase()}.'),
-        )) {
-          return false;
-        }
-      }
+    final project = task.project?.toLowerCase();
+    if (includeProjects.isNotEmpty && (project == null || project.isEmpty)) {
+      return false;
     }
-    for (final proj in excludeProjects) {
-      final project = task.project;
-      if (project != null) {
-        final lowerProject = project.toLowerCase();
-        final lowerProj = proj.toLowerCase();
-        if (lowerProject == lowerProj ||
-            lowerProject.startsWith('$lowerProj.')) {
-          return false;
-        }
-      }
-    }
+    // A project filter also matches its sub-projects: "work" matches
+    // "work.email".
+    return _passes(includeProjects, excludeProjects, projectMatchMode, (p) {
+      final filter = p.toLowerCase();
+      return project != null &&
+          (project == filter || project.startsWith('$filter.'));
+    });
+  }
 
-    return true;
+  // Whether [matches] holds for any (OR) or every (AND) included value, and
+  // for no excluded one.
+  bool _passes(
+    Set<String> include,
+    Set<String> exclude,
+    FilterMatchMode mode,
+    bool Function(String value) matches,
+  ) {
+    if (include.isNotEmpty &&
+        !(mode == FilterMatchMode.or
+            ? include.any(matches)
+            : include.every(matches))) {
+      return false;
+    }
+    return !exclude.any(matches);
   }
 
   // --- fetch computation
+  /// [source] is what the search applies to: the current queue, or every
+  /// task when the search names a status. [queueView] only keys the cache.
   List<TaskView> getFilteredTasks({
-    required List<TaskView> allTasks,
-    required List<TaskView> readyTasks,
-    required List<TaskView> waitingTasks,
-    required List<TaskView> scheduledTasks,
+    required List<TaskView> source,
     required TaskQueueView queueView,
     required String effectiveSearchQuery,
   }) {
@@ -266,14 +232,6 @@ class TaskFilterService {
       return _cachedFilteredTasks!;
     }
 
-    final source = _displaySourceTasks(
-      parsedQuery: parsedQuery,
-      allTasks: allTasks,
-      readyTasks: readyTasks,
-      waitingTasks: waitingTasks,
-      scheduledTasks: scheduledTasks,
-      queueView: queueView,
-    );
     final now = DateTime.now().toUtc();
     var filtered = source
         .where((task) => matchesTaskFilters(task, now))
@@ -282,27 +240,6 @@ class TaskFilterService {
     _cachedFilteredTasks = filtered;
     _lastFilterKey = filterKey;
     return filtered;
-  }
-
-  List<TaskView> _displaySourceTasks({
-    required TaskQuery parsedQuery,
-    required List<TaskView> allTasks,
-    required List<TaskView> readyTasks,
-    required List<TaskView> waitingTasks,
-    required List<TaskView> scheduledTasks,
-    required TaskQueueView queueView,
-  }) {
-    if (parsedQuery.usesExplicitStatusScope) {
-      return allTasks;
-    }
-    switch (queueView) {
-      case TaskQueueView.ready:
-        return readyTasks;
-      case TaskQueueView.waiting:
-        return waitingTasks;
-      case TaskQueueView.scheduled:
-        return scheduledTasks;
-    }
   }
 
   List<String> _sortedStrings(Iterable<String> values) {

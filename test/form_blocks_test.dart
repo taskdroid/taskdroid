@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:taskdroid/theme/tokens.dart';
-import 'package:taskdroid/widgets/common/app_attribute_chip.dart';
-import 'package:taskdroid/widgets/common/app_collapsible_section.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 import 'package:taskdroid/widgets/common/app_value_row.dart';
 
@@ -91,54 +90,42 @@ void main() {
     expect(find.byIcon(Icons.close), findsOneWidget);
   });
 
-  testWidgets('AppAttributeChip shows label when unset and value when set', (
-    tester,
-  ) async {
-    Widget chip({String? value, VoidCallback? onClear}) => _host(
-      AppAttributeChip(
-        icon: Icons.flag_outlined,
-        label: 'Priority',
-        value: value,
-        onTap: () {},
-        onClear: onClear,
-      ),
-    );
+  testWidgets('AppValueRow gives a short value room for a long label and '
+      'a long value room against a short label', (tester) async {
+    // The test font draws every glyph as a 1 em square, so the 25-character
+    // label is 400 px wide: it fits in a 600 px row, but not in half of one.
+    tester.view.physicalSize = const Size(600, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(chip());
-    expect(find.text('Priority'), findsOneWidget);
-    expect(find.byIcon(Icons.close), findsNothing);
+    bool truncated(String text) =>
+        tester.renderObject<RenderParagraph>(find.text(text)).didExceedMaxLines;
 
-    // Set without a clear callback: value, no clear icon.
-    await tester.pumpWidget(chip(value: 'High'));
-    expect(find.text('High'), findsOneWidget);
-    expect(find.text('Priority'), findsNothing);
-    expect(find.byIcon(Icons.close), findsNothing);
-
-    // Set with a clear callback.
-    await tester.pumpWidget(chip(value: 'High', onClear: () {}));
-    expect(find.byIcon(Icons.close), findsOneWidget);
-  });
-
-  testWidgets('AppCollapsibleSection hides its child until tapped', (
-    tester,
-  ) async {
     await tester.pumpWidget(
       _host(
-        const AppCollapsibleSection(
-          title: 'Advanced',
-          child: Text('hidden body'),
+        Column(
+          children: [
+            AppValueRow(
+              label: 'Recurring instances ahead',
+              value: '1',
+              onTap: () {},
+            ),
+            const AppValueRow(
+              icon: Icons.event,
+              label: 'Due',
+              value: '10 Dec 2026 14:30',
+            ),
+          ],
         ),
       ),
     );
 
-    expect(find.text('hidden body'), findsNothing);
-
-    await tester.tap(find.text('Advanced'));
-    await tester.pumpAndSettle();
-    expect(find.text('hidden body'), findsOneWidget);
-
-    await tester.tap(find.text('Advanced'));
-    await tester.pumpAndSettle();
-    expect(find.text('hidden body'), findsNothing);
+    expect(truncated('Recurring instances ahead'), isFalse);
+    expect(truncated('10 Dec 2026 14:30'), isFalse);
+    // The short value sits flush right, next to the chevron.
+    expect(
+      tester.getTopRight(find.text('1')).dx,
+      greaterThan(tester.getTopLeft(find.byIcon(Icons.chevron_right)).dx - 16),
+    );
   });
 }

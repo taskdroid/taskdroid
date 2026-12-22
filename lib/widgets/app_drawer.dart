@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:taskdroid/providers/profile_state.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/version.dart';
+import 'package:taskdroid/widgets/common/app_pressable.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 
 class AppDrawer extends StatelessWidget {
@@ -27,10 +28,10 @@ class AppDrawer extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildHeader(context, colorScheme, theme),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpace.md),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
               child: Column(
                 children: [
                   _NavButton(
@@ -40,6 +41,7 @@ class AppDrawer extends StatelessWidget {
                     isSelected: currentRoute == '/',
                     onTap: () => _navigate(context, '/'),
                   ),
+                  const SizedBox(height: AppSpace.xs),
                   _NavButton(
                     icon: Icons.badge_outlined,
                     activeIcon: Icons.badge,
@@ -47,6 +49,7 @@ class AppDrawer extends StatelessWidget {
                     isSelected: currentRoute == '/credentials',
                     onTap: () => _navigate(context, '/credentials'),
                   ),
+                  const SizedBox(height: AppSpace.xs),
                   _NavButton(
                     icon: Icons.swap_vert_circle_outlined,
                     activeIcon: Icons.swap_vert_circle,
@@ -54,13 +57,7 @@ class AppDrawer extends StatelessWidget {
                     isSelected: currentRoute == '/data',
                     onTap: () => _navigate(context, '/data'),
                   ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(
-                      vertical: 8.0,
-                      horizontal: 16,
-                    ),
-                    child: Divider(),
-                  ),
+                  const SizedBox(height: AppSpace.xl),
                   _NavButton(
                     icon: Icons.settings_outlined,
                     activeIcon: Icons.settings,
@@ -73,7 +70,7 @@ class AppDrawer extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(24.0),
+            padding: const EdgeInsets.all(AppSpace.xl),
             child: Text(
               'Taskdroid ${_getVersion()}',
               style: theme.textTheme.labelSmall?.copyWith(
@@ -109,7 +106,12 @@ class AppDrawer extends StatelessWidget {
 
         return Container(
           width: double.infinity,
-          padding: EdgeInsets.fromLTRB(20, topPadding + 20, 20, 20),
+          padding: EdgeInsets.fromLTRB(
+            AppSpace.xl,
+            topPadding + AppSpace.xl,
+            AppSpace.xl,
+            AppSpace.xl,
+          ),
           decoration: BoxDecoration(
             color: colorScheme.surfaceContainerLow,
             borderRadius: const BorderRadius.only(
@@ -120,64 +122,50 @@ class AppDrawer extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               CircleAvatar(
-                radius: 32,
-                backgroundColor: colorScheme.primary,
-                foregroundColor: colorScheme.onPrimary,
+                radius: 28,
+                backgroundColor: colorScheme.primaryContainer,
+                foregroundColor: colorScheme.onPrimaryContainer,
                 child: Text(
                   initials,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onPrimaryContainer,
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
-              Text(
-                'Welcome back,',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 4),
-              // Profile Switcher "Pill" with fixed width handling
-              InkWell(
+              const SizedBox(height: AppSpace.lg),
+              AppPressable(
                 onTap: () => _showProfileSelector(context, profileState),
-                borderRadius: BorderRadius.circular(AppRadius.control),
-                splashColor: colorScheme.primary.withValues(alpha: 0.2),
-                highlightColor: Colors.transparent,
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 120),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: colorScheme.surfaceContainerHighest,
                   ),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(AppRadius.control),
-                    border: Border.all(
-                      color: colorScheme.primary.withValues(alpha: 0.1),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpace.md,
+                      vertical: AppSpace.sm,
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          currentProfile?.name ?? 'Select Profile',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: colorScheme.onPrimaryContainer,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            currentProfile?.name ?? 'Select Profile',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.unfold_more_rounded,
-                        size: 18,
-                        color: colorScheme.onPrimaryContainer,
-                      ),
-                    ],
+                        const SizedBox(width: AppSpace.sm),
+                        Icon(
+                          Icons.unfold_more_rounded,
+                          size: 18,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -221,33 +209,42 @@ class AppDrawer extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           const AppSheetHeader(title: 'Switch Profile'),
-          ...profiles.map((profile) {
-            final isCurrent = profile.id == state.currentProfileId;
-            return ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: profiles.map((profile) {
+                  final isCurrent = profile.id == state.currentProfileId;
+                  final initial = profile.name.isNotEmpty
+                      ? profile.name[0].toUpperCase()
+                      : 'T';
+                  return ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: isCurrent
+                          ? colorScheme.primary
+                          : colorScheme.surfaceContainerHighest,
+                      foregroundColor: isCurrent
+                          ? colorScheme.onPrimary
+                          : colorScheme.onSurfaceVariant,
+                      child: Text(initial),
+                    ),
+                    title: Text(
+                      profile.name,
+                      style: TextStyle(
+                        fontWeight: isCurrent
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                    ),
+                    trailing: isCurrent
+                        ? Icon(Icons.check_circle, color: colorScheme.primary)
+                        : null,
+                    onTap: () => Navigator.pop(context, profile.id),
+                  );
+                }).toList(),
               ),
-              leading: CircleAvatar(
-                backgroundColor: isCurrent
-                    ? colorScheme.primary
-                    : colorScheme.surfaceContainerHighest,
-                foregroundColor: isCurrent
-                    ? colorScheme.onPrimary
-                    : colorScheme.onSurfaceVariant,
-                child: Text(profile.name[0].toUpperCase()),
-              ),
-              title: Text(
-                profile.name,
-                style: TextStyle(
-                  fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-                ),
-              ),
-              trailing: isCurrent
-                  ? Icon(Icons.check_circle, color: colorScheme.primary)
-                  : null,
-              onTap: () => Navigator.pop(context, profile.id),
-            );
-          }),
+            ),
+          ),
           const SizedBox(height: AppSpace.lg),
         ],
       ),
@@ -290,29 +287,42 @@ class _NavButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final foreground = isSelected
+        ? colorScheme.onSecondaryContainer
+        : colorScheme.onSurfaceVariant;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: ListTile(
-        onTap: () {
-          HapticFeedback.lightImpact();
-          onTap();
-        },
-        selected: isSelected,
-        iconColor: colorScheme.onSurfaceVariant,
-        textColor: colorScheme.onSurfaceVariant,
-        selectedColor: colorScheme.onSecondaryContainer,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.input),
+    return AppPressable(
+      onTap: onTap,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: const StadiumBorder(),
+          color: isSelected
+              ? colorScheme.secondaryContainer
+              : Colors.transparent,
         ),
-        tileColor: Colors.transparent,
-        selectedTileColor: colorScheme.secondaryContainer,
-        leading: Icon(isSelected ? activeIcon : icon),
-        title: Text(
-          label,
-          style: TextStyle(
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            fontSize: 15,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppRow.single),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+            child: Row(
+              children: [
+                Icon(
+                  isSelected ? activeIcon : icon,
+                  size: 24,
+                  color: foreground,
+                ),
+                const SizedBox(width: AppSpace.md),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: isSelected ? FontWeight.w600 : null,
+                      color: foreground,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

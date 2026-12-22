@@ -6,12 +6,15 @@ import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/models/profile.dart';
 import 'package:taskdroid/services/profile_storage.dart';
 import 'package:taskdroid/services/taskrc_config_service.dart';
-import 'package:taskdroid/src/rust/api.dart';
+import 'package:taskdroid/src/rust/api.dart' hide ServerTestResult;
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/app_drawer.dart';
+import 'package:taskdroid/widgets/common/app_confirm_dialog.dart';
 import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
+import 'package:taskdroid/widgets/common/app_value_row.dart';
+import 'package:taskdroid/widgets/server_test_result.dart';
 import 'package:uuid/uuid.dart';
 
 class CredentialsPage extends StatefulWidget {
@@ -33,6 +36,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
   bool _testSuccess = false;
   String? _testResult;
   bool _isEditing = false;
+  bool _creatingNew = false;
   String? _editingProfileId;
   ProfileState? _profileState;
 
@@ -57,6 +61,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
   }
 
   void _loadCurrentProfile() {
+    if (_creatingNew) return;
     final profileState = context.read<ProfileState>();
     final profile = profileState.currentProfile;
 
@@ -77,7 +82,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
     }
   }
 
-  void _clearForm() {
+  void _clearForm({bool creatingNew = false}) {
     setState(() {
       _nameController.clear();
       _uuidController.clear();
@@ -85,6 +90,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
       _serverUrlController.clear();
       _editingProfileId = null;
       _isEditing = false;
+      _creatingNew = creatingNew;
       _testSuccess = false;
       _testResult = null;
       _configValues = {};
@@ -99,27 +105,35 @@ class _CredentialsPageState extends State<CredentialsPage> {
     setState(() => _isLoading = true);
 
     final profileState = context.read<ProfileState>();
-    final nameError = _validateProfileName(profileState);
-    if (nameError != null) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(nameError)));
-      return;
-    }
-    final existingProfile = profileState.currentProfile;
-    final profile = Profile(
-      id: _editingProfileId ?? const Uuid().v4(),
-      name: _nameController.text.trim(),
-      uuid: _uuidController.text.trim(),
-      secret: _secretController.text,
-      serverUrl: _serverUrlController.text.trim(),
-      calendarSync: existingProfile?.calendarSync ?? false,
-      recurrenceLimit: existingProfile?.recurrenceLimit ?? 1,
-    );
+    final wasEditing = _isEditing;
+    final editingId = _editingProfileId;
+    final name = _nameController.text.trim();
+    final uuid = _uuidController.text.trim();
+    final secret = _secretController.text;
+    final serverUrl = _serverUrlController.text.trim();
 
-    if (_isEditing) {
+    if (wasEditing && editingId != null) {
+      Profile? existing;
+      for (final p in profileState.profiles) {
+        if (p.id == editingId) {
+          existing = p;
+          break;
+        }
+      }
+      final profile = existing != null
+          ? existing.copyWith(
+              name: name,
+              uuid: uuid,
+              secret: secret,
+              serverUrl: serverUrl,
+            )
+          : Profile(
+              id: editingId,
+              name: name,
+              uuid: uuid,
+              secret: secret,
+              serverUrl: serverUrl,
+            );
       final ok = await profileState.updateProfile(profile);
       if (!ok) {
         if (!mounted) return;
@@ -132,7 +146,16 @@ class _CredentialsPageState extends State<CredentialsPage> {
         return;
       }
     } else {
+      final profile = Profile(
+        id: const Uuid().v4(),
+        name: name,
+        uuid: uuid,
+        secret: secret,
+        serverUrl: serverUrl,
+      );
+      _creatingNew = true;
       await profileState.addProfile(profile);
+      _creatingNew = false;
       await profileState.setCurrentProfile(profile.id);
     }
 
@@ -141,7 +164,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(_isEditing ? 'Profile updated' : 'Profile created'),
+        content: Text(wasEditing ? 'Profile updated' : 'Profile created'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -151,12 +174,13 @@ class _CredentialsPageState extends State<CredentialsPage> {
     final trimmed = _nameController.text.trim();
     if (trimmed.isEmpty) return null;
 
-    final sanitized = sanitizeProfileName(trimmed);
-    for (final profile in profileState.profiles) {
-      if (_isEditing && profile.id == _editingProfileId) continue;
-      if (sanitizeProfileName(profile.name) == sanitized) {
-        return 'Profile name conflicts with an existing folder name';
-      }
+    final collides = profileNameCollides(
+      trimmed,
+      profileState.profiles,
+      exceptId: _isEditing ? _editingProfileId : null,
+    );
+    if (collides) {
+      return 'Profile name conflicts with an existing folder name';
     }
     return null;
   }
@@ -198,24 +222,26 @@ class _CredentialsPageState extends State<CredentialsPage> {
   }
 
   Future<void> _loadConfig(Profile profile) async {
+    final profileId = profile.id;
     setState(() => _configLoading = true);
     try {
       final taskState = context.read<TaskState>();
-      if (taskState.currentProfileId != profile.id) {
+      if (taskState.currentProfileId != profileId) {
         await taskState.loadProfile(profile, forceReload: true);
       }
-      if (!mounted) return;
+      if (!mounted || _editingProfileId != profileId) return;
       final tm = taskState.taskManager;
       if (tm != null) {
         final service = TaskrcConfigService(tm);
         final values = await service.getAllConfig();
+        if (!mounted || _editingProfileId != profileId) return;
         final path = await TaskrcConfigService.resolveTaskrcPath(profile);
-        if (!mounted) return;
+        if (!mounted || _editingProfileId != profileId) return;
         setState(() {
           _configValues = values;
           _configPath = path;
         });
-      } else if (mounted) {
+      } else {
         setState(() {
           _configValues = {};
           _configPath = null;
@@ -224,42 +250,31 @@ class _CredentialsPageState extends State<CredentialsPage> {
     } catch (e) {
       debugPrint('Failed to load config: $e');
     } finally {
-      if (mounted) setState(() => _configLoading = false);
+      if (mounted && _editingProfileId == profileId) {
+        setState(() => _configLoading = false);
+      }
     }
   }
 
   Future<void> _deleteCurrentProfile() async {
-    if (_editingProfileId == null) return;
+    final profileId = _editingProfileId;
+    if (profileId == null) return;
 
     final profileState = context.read<ProfileState>();
-    final theme = Theme.of(context);
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Profile?'),
-        content: const Text(
-          'This will permanently delete the profile and its task data from the current storage location.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton.tonal(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: theme.colorScheme.errorContainer,
-              foregroundColor: theme.colorScheme.error,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Delete Profile?',
+      message:
+          'This will permanently delete the profile and its task data from '
+          'the current storage location.',
+      confirmLabel: 'Delete',
+      destructive: true,
     );
 
-    if (confirmed == true && mounted) {
-      await profileState.deleteProfile(_editingProfileId!);
+    if (confirmed && mounted) {
+      _creatingNew = false;
+      await profileState.deleteProfile(profileId);
       if (mounted) _clearForm();
     }
   }
@@ -274,17 +289,68 @@ class _CredentialsPageState extends State<CredentialsPage> {
     super.dispose();
   }
 
+  /// Opens the profile picker sheet. Picking a profile loads it, exactly as
+  /// the old dropdown did; picking New profile clears the form.
+  Future<void> _pickProfile(ProfileState profileState) async {
+    const newProfile = '__new__';
+
+    final picked = await showAppOptionSheet<String>(
+      context,
+      title: 'Switch profile',
+      options: [
+        for (final profile in profileState.profiles)
+          AppSheetOption(
+            value: profile.id,
+            title: profile.name,
+            selected: _isEditing && profile.id == _editingProfileId,
+          ),
+        const AppSheetOption(
+          value: newProfile,
+          title: 'New profile',
+          icon: Icons.add,
+        ),
+      ],
+    );
+
+    if (picked == null || !mounted) return;
+    if (picked == newProfile) {
+      _clearForm(creatingNew: true);
+      return;
+    }
+    // The dropdown only fired on a change, so re-picking the profile being
+    // edited does nothing.
+    if (_isEditing &&
+        picked == _editingProfileId &&
+        picked == profileState.currentProfileId) {
+      return;
+    }
+
+    Profile? profile;
+    for (final p in profileState.profiles) {
+      if (p.id == picked) {
+        profile = p;
+        break;
+      }
+    }
+    if (profile == null) return;
+    _creatingNew = false;
+    await context.read<TaskState>().loadProfile(profile, forceReload: true);
+    if (!mounted) return;
+    await profileState.setCurrentProfile(picked);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final buttonStyle = ButtonStyle(
+      shape: const WidgetStatePropertyAll(StadiumBorder()),
+      minimumSize: const WidgetStatePropertyAll(Size.fromHeight(AppRow.single)),
+    );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Profiles & Sync',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: const Text('Profiles & Sync'),
         actions: [
           if (_isEditing)
             IconButton(
@@ -292,15 +358,27 @@ class _CredentialsPageState extends State<CredentialsPage> {
               onPressed: _deleteCurrentProfile,
               tooltip: 'Delete Profile',
             ),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpace.sm),
         ],
       ),
       drawer: const AppDrawer(currentRoute: '/credentials'),
       body: Consumer<ProfileState>(
         builder: (context, profileState, _) {
+          String? editingName;
+          if (_isEditing) {
+            for (final p in profileState.profiles) {
+              if (p.id == _editingProfileId) editingName = p.name;
+            }
+          }
+
           return SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.lg,
+              AppSpace.sm,
+              AppSpace.lg,
+              AppSpace.xl,
+            ),
             child: Form(
               key: _formKey,
               child: Column(
@@ -308,49 +386,21 @@ class _CredentialsPageState extends State<CredentialsPage> {
                 children: [
                   const AppSectionHeader('Active Profile'),
                   AppSectionCard(
-                    padding: const EdgeInsets.all(16),
-                    child: DropdownButtonFormField<String>(
-                      initialValue: profileState.currentProfileId,
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.person_pin_outlined),
-                        hintText: 'Create New Profile',
-                      ),
-                      items: [
-                        const DropdownMenuItem<String>(
-                          value: null,
-                          child: Text('Add New Profile...'),
-                        ),
-                        ...profileState.profiles.map(
-                          (p) => DropdownMenuItem(
-                            value: p.id,
-                            child: Text(p.name),
-                          ),
-                        ),
-                      ],
-                      onChanged: (id) async {
-                        if (id == null) {
-                          _clearForm();
-                        } else {
-                          final profile = profileState.profiles.firstWhere(
-                            (p) => p.id == id,
-                          );
-                          await context.read<TaskState>().loadProfile(
-                            profile,
-                            forceReload: true,
-                          );
-                          if (!context.mounted) return;
-                          await profileState.setCurrentProfile(id);
-                        }
-                      },
+                    child: AppValueRow(
+                      label: 'Profile',
+                      icon: Icons.person_pin_outlined,
+                      value: editingName ?? 'New profile',
+                      onTap: () => _pickProfile(profileState),
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: AppSpace.xl),
 
                   const AppSectionHeader('Profile Configuration'),
                   AppSectionCard(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(AppSpace.lg),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         TextFormField(
                           controller: _nameController,
@@ -369,7 +419,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
                             return conflict;
                           },
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: AppSpace.md),
                         TextFormField(
                           controller: _uuidController,
                           decoration: const InputDecoration(
@@ -377,7 +427,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
                             prefixIcon: Icon(Icons.fingerprint),
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: AppSpace.md),
                         TextFormField(
                           controller: _secretController,
                           decoration: const InputDecoration(
@@ -386,7 +436,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
                           ),
                           obscureText: true,
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: AppSpace.md),
                         TextFormField(
                           controller: _serverUrlController,
                           decoration: const InputDecoration(
@@ -398,65 +448,14 @@ class _CredentialsPageState extends State<CredentialsPage> {
                         ),
 
                         if (_testResult != null) ...[
-                          const SizedBox(height: 16),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            width: double.infinity,
-                            decoration: BoxDecoration(
-                              color: _testSuccess
-                                  ? Colors.green.withValues(alpha: 0.1)
-                                  : colorScheme.errorContainer.withValues(
-                                      alpha: 0.3,
-                                    ),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: _testSuccess
-                                    ? Colors.green
-                                    : colorScheme.error,
-                                width: 0.5,
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _testResult!,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: _testSuccess
-                                        ? Colors.green.shade800
-                                        : colorScheme.error,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                if (!_testSuccess &&
-                                    (_testResult!.toLowerCase().contains(
-                                          'certificate',
-                                        ) ||
-                                        _testResult!.toLowerCase().contains(
-                                          'unknownissuer',
-                                        )))
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 6),
-                                    child: Text(
-                                      'Using a private CA? Install it in Android '
-                                      'Settings, then enable "Trust user CA '
-                                      'certificates" in Taskdroid Settings and '
-                                      'restart.',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: colorScheme.onErrorContainer
-                                            .withValues(alpha: 0.8),
-                                        fontWeight: FontWeight.normal,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                          const SizedBox(height: AppSpace.md),
+                          ServerTestResult(
+                            message: _testResult!,
+                            success: _testSuccess,
                           ),
                         ],
 
-                        const SizedBox(height: 24),
+                        const SizedBox(height: AppSpace.lg),
 
                         Row(
                           children: [
@@ -473,39 +472,25 @@ class _CredentialsPageState extends State<CredentialsPage> {
                                       )
                                     : const Icon(Icons.network_check, size: 18),
                                 label: const Text('Test Server'),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
+                                style: buttonStyle,
                               ),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: AppSpace.md),
                             Expanded(
                               child: FilledButton.icon(
                                 onPressed: _isLoading ? null : _saveProfile,
                                 icon: _isLoading
-                                    ? const SizedBox(
+                                    ? SizedBox(
                                         width: 18,
                                         height: 18,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2,
-                                          color: Colors.white,
+                                          color: colorScheme.onPrimary,
                                         ),
                                       )
                                     : const Icon(Icons.save_outlined, size: 18),
                                 label: Text(_isEditing ? 'Update' : 'Save'),
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 14,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
+                                style: buttonStyle,
                               ),
                             ),
                           ],
@@ -514,10 +499,10 @@ class _CredentialsPageState extends State<CredentialsPage> {
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: AppSpace.xl),
 
                   const AppSectionHeader('Taskwarrior Config'),
-                  _buildConfigSection(context, profileState),
+                  _buildConfigSection(context, profileState, buttonStyle),
                 ],
               ),
             ),
@@ -527,17 +512,22 @@ class _CredentialsPageState extends State<CredentialsPage> {
     );
   }
 
-  Widget _buildConfigSection(BuildContext context, ProfileState profileState) {
-    final colorScheme = Theme.of(context).colorScheme;
+  Widget _buildConfigSection(
+    BuildContext context,
+    ProfileState profileState,
+    ButtonStyle buttonStyle,
+  ) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final mutedBody = theme.textTheme.bodyMedium?.copyWith(
+      color: colorScheme.onSurfaceVariant,
+    );
     final profile = profileState.currentProfile;
 
     if (profile == null || !_isEditing || _editingProfileId != profile.id) {
       return AppSectionCard(
-        padding: const EdgeInsets.all(20),
-        child: Text(
-          'Select a profile to view config',
-          style: TextStyle(color: colorScheme.onSurfaceVariant),
-        ),
+        padding: const EdgeInsets.all(AppSpace.lg),
+        child: Text('Select a profile to view config', style: mutedBody),
       );
     }
 
@@ -547,7 +537,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
     final isLoaded = !_configLoading;
 
     return AppSectionCard(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(AppSpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -559,12 +549,11 @@ class _CredentialsPageState extends State<CredentialsPage> {
                 size: 18,
                 color: colorScheme.primary,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpace.sm),
               Expanded(
                 child: Text(
                   _configPath ?? 'taskrc',
-                  style: TextStyle(
-                    fontSize: 12,
+                  style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     fontFamily: 'monospace',
                   ),
@@ -574,34 +563,30 @@ class _CredentialsPageState extends State<CredentialsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpace.xs),
           Text(
             'Taskwarrior-compatible config file in your profile data directory',
-            style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpace.lg),
 
           if (!isLoaded)
             const Center(
               child: Padding(
-                padding: EdgeInsets.all(16),
+                padding: EdgeInsets.all(AppSpace.lg),
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
           else if (!canAccessConfig)
-            Text(
-              'Load a profile to access config',
-              style: TextStyle(color: colorScheme.onSurfaceVariant),
-            )
+            Text('Load a profile to access config', style: mutedBody)
           else if (!hasConfig)
-            Text(
-              'No config loaded',
-              style: TextStyle(color: colorScheme.onSurfaceVariant),
-            )
+            Text('No config loaded', style: mutedBody)
           else
-            _buildConfigEntries(context, colorScheme),
+            _buildConfigEntries(context),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpace.lg),
 
           // action buttons
           Row(
@@ -613,26 +598,16 @@ class _CredentialsPageState extends State<CredentialsPage> {
                       : null,
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   label: const Text('Edit Config'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+                  style: buttonStyle,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpace.md),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () => _showRawConfigEditor(context, profile),
                   icon: const Icon(Icons.code, size: 16),
                   label: const Text('View Raw'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+                  style: buttonStyle,
                 ),
               ),
             ],
@@ -642,7 +617,16 @@ class _CredentialsPageState extends State<CredentialsPage> {
     );
   }
 
-  Widget _buildConfigEntries(BuildContext context, ColorScheme colorScheme) {
+  Widget _buildConfigEntries(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final keyStyle = theme.textTheme.bodySmall?.copyWith(
+      fontFamily: 'monospace',
+    );
+    final valueStyle = keyStyle?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: colorScheme.primary,
+    );
     final priorityKeys = [
       'urgency.due.coefficient',
       'urgency.active.coefficient',
@@ -659,45 +643,35 @@ class _CredentialsPageState extends State<CredentialsPage> {
       final value = _configValues[key];
       if (value != null) {
         entries.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: Text(
-                    key,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontFamily: 'monospace',
+          InkWell(
+            onTap: () => _editConfigValue(context, key, value),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppSpace.xl + AppSpace.lg,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+                child: Row(
+                  children: [
+                    // Values are short numbers, so the key takes the rest.
+                    Expanded(
+                      child: Text(
+                        key,
+                        style: keyStyle,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: Text(
-                    value,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.primary,
+                    const SizedBox(width: AppSpace.sm),
+                    Text(value, style: valueStyle, textAlign: TextAlign.right),
+                    const SizedBox(width: AppSpace.sm),
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: colorScheme.onSurfaceVariant,
                     ),
-                    textAlign: TextAlign.right,
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 4),
-                GestureDetector(
-                  onTap: () => _editConfigValue(context, key, value),
-                  child: Icon(
-                    Icons.edit_square,
-                    size: 14,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -705,7 +679,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
     }
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: entries,
     );
   }
@@ -715,10 +689,15 @@ class _CredentialsPageState extends State<CredentialsPage> {
     String key,
     String currentValue,
   ) async {
-    final newValue = await showDialog<String>(
-      context: context,
-      builder: (_) =>
-          _ConfigValueDialog(configKey: key, currentValue: currentValue),
+    final newValue = await showAppSheet<String>(
+      context,
+      scrollControlled: true,
+      builder: (_) => AppTextInputSheet<String>(
+        title: 'Edit value',
+        caption: key,
+        initialText: currentValue,
+        parse: (text) => text,
+      ),
     );
 
     if (newValue != null && newValue != currentValue) {
@@ -765,31 +744,21 @@ class _CredentialsPageState extends State<CredentialsPage> {
               subtitle: 'Tap a value to edit',
             ),
             Expanded(
-              child: ListView.separated(
+              child: ListView.builder(
                 padding: const EdgeInsets.only(bottom: AppSpace.lg),
                 itemCount: configList.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (context, index) {
                   final entry = configList[index];
+                  final theme = Theme.of(context);
+                  final mono = theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                  );
                   return ListTile(
                     dense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpace.lg,
-                    ),
-                    title: Text(
-                      entry.key,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
+                    title: Text(entry.key, style: mono),
                     subtitle: Text(
                       entry.value,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontFamily: 'monospace',
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
+                      style: mono?.copyWith(color: theme.colorScheme.primary),
                     ),
                     trailing: const Icon(Icons.edit_outlined, size: 16),
                     onTap: () =>
@@ -813,9 +782,11 @@ class _CredentialsPageState extends State<CredentialsPage> {
   ) async {
     final rawContent = await TaskrcConfigService.readRawContent(profile);
     if (!context.mounted) return;
-    final result = await showDialog<String>(
-      context: context,
-      builder: (_) => _RawConfigEditorDialog(initialContent: rawContent ?? ''),
+    final result = await showAppSheet<String>(
+      context,
+      scrollControlled: true,
+      heightFactor: 0.9,
+      builder: (_) => _RawConfigEditorSheet(initialContent: rawContent ?? ''),
     );
 
     if (result != null && result != (rawContent ?? '')) {
@@ -825,6 +796,7 @@ class _CredentialsPageState extends State<CredentialsPage> {
       final issues = tm == null
           ? <ConfigIssue>[]
           : await TaskrcConfigService(tm).validateTaskrc(result);
+      final validationSkipped = tm == null;
       if (!context.mounted) return;
       if (issues.isNotEmpty) {
         final proceed = await _showValidationWarning(context, issues);
@@ -834,15 +806,23 @@ class _CredentialsPageState extends State<CredentialsPage> {
       final ok = await TaskrcConfigService.writeRawContent(profile, result);
       if (!context.mounted) return;
       if (ok) {
+        String? reloadError;
         try {
           final taskState = context.read<TaskState>();
           await taskState.loadProfile(profile, forceReload: true);
           await _loadConfig(profile);
-        } catch (_) {}
+        } catch (e) {
+          reloadError = '$e';
+        }
         if (!context.mounted) return;
+        final message = reloadError != null
+            ? 'Config saved, but reload failed: $reloadError'
+            : validationSkipped
+                ? 'Config saved (validation skipped).'
+                : 'Config saved.';
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Config saved.'),
+          SnackBar(
+            content: Text(message),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -858,7 +838,8 @@ class _CredentialsPageState extends State<CredentialsPage> {
     BuildContext context,
     List<ConfigIssue> issues,
   ) async {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -866,11 +847,11 @@ class _CredentialsPageState extends State<CredentialsPage> {
           children: [
             Icon(
               Icons.warning_amber_rounded,
-              color: Colors.orange.shade700,
-              size: 22,
+              color: colorScheme.tertiary,
+              size: 24,
             ),
-            const SizedBox(width: 8),
-            const Text('Config Issues', style: TextStyle(fontSize: 16)),
+            const SizedBox(width: AppSpace.sm),
+            Text('Config Issues', style: theme.textTheme.titleMedium),
           ],
         ),
         content: ConstrainedBox(
@@ -882,41 +863,39 @@ class _CredentialsPageState extends State<CredentialsPage> {
               children: [
                 Text(
                   '${issues.length} issue${issues.length == 1 ? '' : 's'} found:',
-                  style: TextStyle(
+                  style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpace.md),
                 for (final issue in issues)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: AppSpace.sm),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           'L${issue.line}:',
-                          style: TextStyle(
+                          style: theme.textTheme.bodySmall?.copyWith(
                             fontFamily: 'monospace',
-                            fontSize: 12,
                             color: colorScheme.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: AppSpace.sm),
                         Expanded(
                           child: Text(
                             issue.message,
-                            style: const TextStyle(fontSize: 13),
+                            style: theme.textTheme.bodyMedium,
                           ),
                         ),
                       ],
                     ),
                   ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpace.sm),
                 Text(
                   'These lines will be ignored. Save anyway?',
-                  style: TextStyle(
-                    fontSize: 13,
+                  style: theme.textTheme.bodyMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     fontStyle: FontStyle.italic,
                   ),
@@ -941,73 +920,18 @@ class _CredentialsPageState extends State<CredentialsPage> {
   }
 }
 
-class _ConfigValueDialog extends StatefulWidget {
-  const _ConfigValueDialog({
-    required this.configKey,
-    required this.currentValue,
-  });
-
-  final String configKey;
-  final String currentValue;
-
-  @override
-  State<_ConfigValueDialog> createState() => _ConfigValueDialogState();
-}
-
-class _ConfigValueDialogState extends State<_ConfigValueDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.currentValue);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(
-        widget.configKey,
-        style: const TextStyle(fontSize: 14, fontFamily: 'monospace'),
-      ),
-      content: TextField(
-        controller: _controller,
-        decoration: const InputDecoration(
-          labelText: 'Value',
-          border: OutlineInputBorder(),
-        ),
-        autofocus: true,
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _controller.text),
-          child: const Text('Save'),
-        ),
-      ],
-    );
-  }
-}
-
-class _RawConfigEditorDialog extends StatefulWidget {
-  const _RawConfigEditorDialog({required this.initialContent});
+/// The borderless field style shared with the task editor's description.
+/// Edits the raw taskrc. Pops with the new content, or `null` on cancel.
+class _RawConfigEditorSheet extends StatefulWidget {
+  const _RawConfigEditorSheet({required this.initialContent});
 
   final String initialContent;
 
   @override
-  State<_RawConfigEditorDialog> createState() => _RawConfigEditorDialogState();
+  State<_RawConfigEditorSheet> createState() => _RawConfigEditorSheetState();
 }
 
-class _RawConfigEditorDialogState extends State<_RawConfigEditorDialog> {
+class _RawConfigEditorSheetState extends State<_RawConfigEditorSheet> {
   late final TextEditingController _controller;
 
   @override
@@ -1024,46 +948,53 @@ class _RawConfigEditorDialogState extends State<_RawConfigEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Row(
-        children: [
-          const Icon(Icons.code, size: 20),
-          const SizedBox(width: 8),
-          const Expanded(child: Text('taskrc', style: TextStyle(fontSize: 16))),
-          IconButton(
-            icon: const Icon(Icons.copy, size: 18),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: _controller.text));
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(const SnackBar(content: Text('Copied')));
-            },
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: double.maxFinite,
-        height: MediaQuery.of(context).size.height * 0.5,
-        child: TextField(
-          controller: _controller,
-          maxLines: null,
-          expands: true,
-          textAlignVertical: TextAlignVertical.top,
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.all(12),
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppSheetActionBar(
+          title: 'taskrc',
+          onCancel: () => Navigator.pop(context),
+          actionLabel: 'Save',
+          onAction: () => Navigator.pop(context, _controller.text),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              icon: const Icon(Icons.copy, size: 18),
+              label: const Text('Copy'),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: _controller.text));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Copied')));
+              },
+            ),
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _controller.text),
-          child: const Text('Save'),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.lg,
+              AppSpace.sm,
+              AppSpace.lg,
+              AppSpace.lg,
+            ),
+            child: TextField(
+              controller: _controller,
+              maxLines: null,
+              expands: true,
+              textAlignVertical: TextAlignVertical.top,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFamily: 'monospace',
+              ),
+              decoration: const InputDecoration(
+                contentPadding: EdgeInsets.all(AppSpace.md),
+              ),
+            ),
+          ),
         ),
       ],
     );

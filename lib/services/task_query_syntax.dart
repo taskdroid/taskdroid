@@ -98,11 +98,6 @@ class TaskQuerySyntax {
     'any',
   ];
 
-  static const Map<String, String> statusAliases = {
-    'done': 'completed',
-    'complete': 'completed',
-  };
-
   static const List<String> dateLiteralNames = [
     'today',
     'tomorrow',
@@ -124,17 +119,6 @@ class TaskQuerySyntax {
     'contains',
     'isnt',
     'not',
-  ];
-
-  static const List<String> comparisonOperatorNames = [
-    '==',
-    '!=',
-    '!==',
-    '=',
-    '>',
-    '<',
-    '>=',
-    '<=',
   ];
 
   static String canonicalKey(String key) => fieldAliases[key] ?? key;

@@ -13,9 +13,13 @@ import 'package:taskdroid/services/storage_locations.dart';
 import 'package:taskdroid/services/storage_permissions.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/app_drawer.dart';
+import 'package:taskdroid/widgets/common/app_confirm_dialog.dart';
+import 'package:taskdroid/widgets/common/app_list_row.dart';
 import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
+import 'package:taskdroid/widgets/common/app_value_row.dart';
+import 'package:taskdroid/src/rust/api.dart' show configureTls;
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -25,6 +29,14 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  late Future<String> _storagePathFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _storagePathFuture = getGlobalStoragePath();
+  }
+
   String _getActionName(SwipeAction action) {
     switch (action) {
       case SwipeAction.none:
@@ -38,225 +50,132 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final appState = context.watch<AppState>();
     final profileState = context.watch<ProfileState>();
     final currentProfile = profileState.currentProfile;
+    final calendarSyncOn = currentProfile?.calendarSync ?? false;
+    final recurrenceLimit = context.watch<TaskState>().recurrenceLimit;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Settings',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Settings')),
       drawer: const AppDrawer(currentRoute: '/settings'),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.lg,
+          AppSpace.sm,
+          AppSpace.lg,
+          AppSpace.xl,
+        ),
         children: [
           const AppSectionHeader('Appearance'),
-          _buildSettingGroup(
-            children: [
-              SwitchListTile(
-                title: const Text(
-                  'Dark theme',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text('Reduces eye strain in low light'),
-                value: appState.isDarkTheme,
-                onChanged: (value) =>
-                    context.read<AppState>().setDarkTheme(value),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              SwitchListTile(
-                title: const Text(
-                  'Show tag and project filters',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'Hide the filter chips and use query syntax instead',
-                ),
-                value: appState.showTagProjectFilters,
-                onChanged: (value) =>
-                    context.read<AppState>().setShowTagProjectFilters(value),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              SwitchListTile(
-                title: const Text(
-                  'Show task state tags',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'Include READY, WAITING, SCHEDULED, and ACTIVE',
-                ),
-                value: appState.showBuiltinTagsInTaskList,
-                onChanged: (value) => context
-                    .read<AppState>()
-                    .setShowBuiltinTagsInTaskList(value),
-              ),
-            ],
-          ),
+          AppSectionCard.rows([
+            AppListRow.toggle(
+              title: 'Dark theme',
+              subtitle: 'Reduces eye strain in low light',
+              value: appState.isDarkTheme,
+              onChanged: (value) =>
+                  context.read<AppState>().setDarkTheme(value),
+            ),
+            AppListRow.toggle(
+              title: 'Show tag and project filters',
+              subtitle: 'Hide the filter chips and use query syntax instead',
+              value: appState.showTagProjectFilters,
+              onChanged: (value) =>
+                  context.read<AppState>().setShowTagProjectFilters(value),
+            ),
+          ]),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           const AppSectionHeader('Sync & Integration'),
-          _buildSettingGroup(
-            children: [
-              SwitchListTile(
-                title: const Text(
-                  'Sync on start',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text('Automatically sync when the app opens'),
-                value: appState.syncOnStart,
-                onChanged: (value) =>
-                    context.read<AppState>().setSyncOnStart(value),
+          AppSectionCard.rows([
+            AppListRow.toggle(
+              title: 'Sync on start',
+              subtitle: 'Automatically sync when the app opens',
+              value: appState.syncOnStart,
+              onChanged: (value) =>
+                  context.read<AppState>().setSyncOnStart(value),
+            ),
+            AppListRow.toggle(
+              title: 'Calendar sync',
+              subtitle: currentProfile == null
+                  ? 'Select a profile first'
+                  : 'Mirror tasks to ${currentProfile.name}\'s calendar',
+              value: calendarSyncOn,
+              onChanged: currentProfile == null
+                  ? null
+                  : (value) => _handleCalendarToggle(context, value),
+            ),
+            if (currentProfile != null && calendarSyncOn) ...[
+              AppValueRow(
+                label: 'Calendar',
+                icon: Icons.calendar_month_outlined,
+                value: currentProfile.calendarName ?? 'Default',
+                onTap: () => _chooseCalendar(context),
               ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              SwitchListTile(
-                title: const Text(
-                  'System Calendar Sync',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  currentProfile == null
-                      ? 'Select a profile to enable'
-                      : 'Mirror tasks to ${currentProfile.name}\'s calendar',
-                  style: TextStyle(
-                    color: currentProfile == null ? colorScheme.error : null,
-                  ),
-                ),
-                value: currentProfile?.calendarSync ?? false,
-                onChanged: currentProfile == null
-                    ? null
-                    : (value) => _handleCalendarToggle(context, value),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              ListTile(
-                leading: const Icon(Icons.calendar_month_outlined),
-                title: const Text(
-                  'Calendar',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  currentProfile == null
-                      ? 'Select a profile to configure'
-                      : !currentProfile.calendarSync
-                      ? 'Enable System Calendar Sync first'
-                      : currentProfile.calendarName ??
-                            'Default writable calendar',
-                  style: TextStyle(
-                    color: currentProfile == null ? colorScheme.error : null,
-                  ),
-                ),
-                enabled: currentProfile != null && currentProfile.calendarSync,
-                onTap: currentProfile == null || !currentProfile.calendarSync
-                    ? null
-                    : () => _chooseCalendar(context),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              ListTile(
-                leading: const Icon(Icons.notifications_active_outlined),
-                title: const Text(
-                  'Calendar reminder',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  currentProfile == null
-                      ? 'Select a profile to configure'
-                      : !currentProfile.calendarSync
-                      ? 'Enable System Calendar Sync first'
-                      : _formatReminder(currentProfile.calendarReminderMinutes),
-                  style: TextStyle(
-                    color: currentProfile == null ? colorScheme.error : null,
-                  ),
-                ),
-                enabled: currentProfile != null && currentProfile.calendarSync,
-                onTap: currentProfile == null || !currentProfile.calendarSync
-                    ? null
-                    : () => _chooseCalendarReminder(context),
-              ),
-              const Divider(indent: 16, endIndent: 16, height: 1),
-              ListTile(
-                title: const Text(
-                  'Recurring instances ahead',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: Text(
-                  currentProfile == null
-                      ? 'Select a profile to configure'
-                      : 'Number of pending recurring instances to generate (Off stops generation).',
-                  style: TextStyle(
-                    color: currentProfile == null ? colorScheme.error : null,
-                  ),
-                ),
-                onTap: currentProfile == null
-                    ? null
-                    : () => _editRecurrenceLimit(context),
-                trailing: SizedBox(
-                  width: 60,
-                  child: Text(
-                    '${context.watch<TaskState>().recurrenceLimit}',
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
+              AppValueRow(
+                label: 'Reminder',
+                icon: Icons.notifications_active_outlined,
+                value: _formatReminder(currentProfile.calendarReminderMinutes),
+                onTap: () => _chooseCalendarReminder(context),
               ),
             ],
-          ),
+            AppValueRow(
+              label: 'Recurring instances ahead',
+              value: currentProfile == null
+                  ? '—'
+                  : recurrenceLimit == 0
+                  ? 'Off'
+                  : '$recurrenceLimit',
+              onTap: currentProfile == null
+                  ? null
+                  : () => _editRecurrenceLimit(context),
+            ),
+          ]),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           const AppSectionHeader('Security'),
-          _buildSettingGroup(
-            children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.security_outlined),
-                title: const Text(
-                  'Trust user CA certificates',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'Use CAs installed through Android Settings.',
-                ),
-                value: appState.trustUserCerts,
-                onChanged: (value) => _handleTrustUserCerts(context, value),
-              ),
-            ],
-          ),
+          AppSectionCard.rows([
+            AppListRow.toggle(
+              icon: Icons.security_outlined,
+              title: 'Trust user CA certificates',
+              subtitle: 'Use CAs installed through Android Settings.',
+              value: appState.trustUserCerts,
+              onChanged: (value) => _handleTrustUserCerts(context, value),
+            ),
+          ]),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           const AppSectionHeader('Storage'),
           _buildStorageSection(context),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           const AppSectionHeader('Gestures'),
-          _buildSettingGroup(
-            padding: const EdgeInsets.all(20),
-            children: [
-              _buildSwipeDropdown(
+          AppSectionCard.rows([
+            AppValueRow(
+              label: 'Swipe right',
+              value: _getActionName(appState.rightSwipeAction),
+              onTap: () => _chooseSwipeAction(
                 context,
-                'Swipe Right',
-                'Action when swiping from left to right',
-                appState.rightSwipeAction,
-                (val) => appState.setRightSwipeAction(val),
+                title: 'Swipe right',
+                current: appState.rightSwipeAction,
+                onPicked: appState.setRightSwipeAction,
               ),
-              const SizedBox(height: 20),
-              _buildSwipeDropdown(
+            ),
+            AppValueRow(
+              label: 'Swipe left',
+              value: _getActionName(appState.leftSwipeAction),
+              onTap: () => _chooseSwipeAction(
                 context,
-                'Swipe Left',
-                'Action when swiping from right to left',
-                appState.leftSwipeAction,
-                (val) => appState.setLeftSwipeAction(val),
+                title: 'Swipe left',
+                current: appState.leftSwipeAction,
+                onPicked: appState.setLeftSwipeAction,
               ),
-            ],
-          ),
+            ),
+          ]),
         ],
       ),
     );
@@ -264,146 +183,96 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _handleTrustUserCerts(BuildContext context, bool value) async {
     if (value) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Trust user certificates?'),
-          content: const Text(
+      final confirmed = await showAppConfirmDialog(
+        context,
+        title: 'Trust user certificates?',
+        message:
             'Only enable this if you installed the certificate yourself. '
             'User-installed CAs can be used to intercept HTTPS traffic.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Enable'),
-            ),
-          ],
-        ),
+        confirmLabel: 'Enable',
       );
-      if (confirmed != true || !context.mounted) return;
+      if (!confirmed || !context.mounted) return;
     }
 
+    // Each sync builds a fresh HTTPS client that reloads the trust store, so
+    // the change applies from the next sync or server test; no restart.
+    final applied = configureTls(trustUserCerts: value);
+    if (!applied) {
+      if (!context.mounted) return;
+      final colorScheme = Theme.of(context).colorScheme;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not update certificate trust right now. Please try again '
+            'or restart the app.',
+            style: TextStyle(color: colorScheme.onError),
+          ),
+          backgroundColor: colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     await context.read<AppState>().setTrustUserCerts(value);
-    if (!context.mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text(
-          'Taskdroid will close to apply the certificate trust change. '
-          'Reopen it to continue.',
-        ),
-        duration: const Duration(seconds: 8),
-        action: SnackBarAction(
-          // ureq caches its roots for the lifetime of the process, so closing
-          // the activity is not enough; the process itself must exit.
-          label: 'Close',
-          onPressed: () => exit(0),
-        ),
-      ),
-    );
   }
 
-  Widget _buildSettingGroup({
-    required List<Widget> children,
-    EdgeInsetsGeometry? padding,
-  }) {
-    return AppSectionCard(
-      padding: padding ?? EdgeInsets.zero,
-      child: Column(children: children),
-    );
-  }
-
-  Widget _buildSwipeDropdown(
-    BuildContext context,
-    String label,
-    String subtitle,
-    SwipeAction current,
-    Function(SwipeAction) onChanged,
-  ) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        Text(
-          subtitle,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+  Future<void> _chooseSwipeAction(
+    BuildContext context, {
+    required String title,
+    required SwipeAction current,
+    required void Function(SwipeAction) onPicked,
+  }) async {
+    final picked = await showAppOptionSheet<SwipeAction>(
+      context,
+      title: title,
+      options: [
+        for (final action in SwipeAction.values)
+          AppSheetOption(
+            value: action,
+            title: _getActionName(action),
+            selected: action == current,
           ),
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<SwipeAction>(
-          initialValue: current,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          ),
-          items: SwipeAction.values.map((action) {
-            return DropdownMenuItem(
-              value: action,
-              child: Text(_getActionName(action)),
-            );
-          }).toList(),
-          onChanged: (val) {
-            if (val != null) onChanged(val);
-          },
-        ),
       ],
     );
+
+    if (picked != null) onPicked(picked);
   }
 
   Widget _buildStorageSection(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return FutureBuilder<String>(
-      future: getGlobalStoragePath(),
+      future: _storagePathFuture,
       builder: (context, snapshot) {
         final basePath = snapshot.data ?? 'Loading...';
-        return _buildSettingGroup(
-          children: [
-            ListTile(
-              title: const Text(
-                'Storage location',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: Text(
-                basePath,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: IconButton(
-                onPressed: () => _copyStoragePath(context, basePath),
-                icon: const Icon(Icons.copy_rounded, size: 18),
-                tooltip: 'Copy path',
-              ),
+        return AppSectionCard.rows([
+          AppListRow(
+            title: 'Storage location',
+            subtitle: basePath,
+            subtitleMaxLines: 2,
+            trailing: IconButton(
+              onPressed: snapshot.hasData
+                  ? () => _copyStoragePath(context, snapshot.data!)
+                  : null,
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              tooltip: 'Copy path',
             ),
-            const Divider(indent: 16, endIndent: 16, height: 1),
-            ListTile(
-              title: const Text(
-                'Change storage location',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: const Text('Choose from app-accessible folders only'),
-              trailing: const Icon(Icons.folder_rounded),
-              onTap: () => _selectStorageLocation(context),
+          ),
+          AppListRow(
+            title: 'Change storage location',
+            subtitle: 'Choose from app-accessible folders only',
+            trailing: Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: colorScheme.onSurfaceVariant,
             ),
-            const Divider(indent: 16, endIndent: 16, height: 1),
-            ListTile(
-              title: const Text(
-                'Reset to default',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: const Text('Use the app data directory again'),
-              trailing: Icon(Icons.restore_rounded),
-              onTap: () => _resetStorageLocation(context),
-            ),
-          ],
-        );
+            onTap: () => _selectStorageLocation(context),
+          ),
+          AppListRow(
+            title: 'Reset to default',
+            subtitle: 'Use the app data directory again',
+            onTap: () => _resetStorageLocation(context),
+          ),
+        ]);
       },
     );
   }
@@ -412,9 +281,8 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await Clipboard.setData(ClipboardData(text: path));
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Storage path copied')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Storage path copied')));
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -432,45 +300,24 @@ class _SettingsPageState extends State<SettingsPage> {
     final currentPath = await getGlobalStoragePath();
     if (!context.mounted) return;
 
-    final result = await showAppSheet<String>(
+    final result = await showAppOptionSheet<String>(
       context,
-      builder: (ctx) {
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.lg,
-            AppSpace.sm,
-            AppSpace.lg,
-            AppSpace.xl,
+      title: 'Storage location',
+      options: [
+        for (final location in locations)
+          AppSheetOption(
+            value: location.path,
+            title: location.label,
+            subtitle: location.path,
+            selected: currentPath == location.path,
           ),
-          itemBuilder: (context, index) {
-            if (index == locations.length) {
-              return ListTile(
-                leading: const Icon(Icons.folder_open_rounded),
-                title: const Text(
-                  'Pick a folder from device…',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text('Browse internal storage'),
-                onTap: () => Navigator.pop(ctx, '__picker__'),
-              );
-            }
-            final location = locations[index];
-            final isSelected = currentPath == location.path;
-            return ListTile(
-              title: Text(location.label),
-              subtitle: Text(
-                location.path,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: isSelected ? const Icon(Icons.check_rounded) : null,
-              onTap: () => Navigator.pop(ctx, location.path),
-            );
-          },
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemCount: locations.length + 1,
-        );
-      },
+        const AppSheetOption(
+          value: '__picker__',
+          title: 'Pick a folder from device…',
+          subtitle: 'Browse internal storage',
+          icon: Icons.folder_open_rounded,
+        ),
+      ],
     );
 
     if (!context.mounted || result == null) return;
@@ -596,9 +443,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('Current: $oldPath'),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: AppSpace.xs),
                     Text('New:    $newPath'),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: AppSpace.lg),
                     CheckboxListTile(
                       title: const Text('Copy profile data to new location'),
                       subtitle: const Text(
@@ -606,21 +453,23 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       value: copyData,
                       contentPadding: EdgeInsets.zero,
-                      onChanged: (v) =>
-                          setDialogState(() => copyData = v ?? true),
+                      onChanged: (v) => setDialogState(() {
+                        copyData = v ?? true;
+                        if (!copyData) deleteOld = false;
+                      }),
                     ),
                     CheckboxListTile(
                       title: const Text(
                         'Delete profile folders from old location',
                       ),
                       subtitle: const Text('Only available when copying data'),
-                      value: deleteOld,
+                      value: copyData && deleteOld,
                       contentPadding: EdgeInsets.zero,
                       onChanged: copyData
                           ? (v) => setDialogState(() => deleteOld = v ?? false)
                           : null,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpace.md),
                     Text(
                       'The app will restart for changes to take effect.',
                       style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
@@ -677,9 +526,8 @@ class _SettingsPageState extends State<SettingsPage> {
     await setGlobalStoragePath(path);
     if (!context.mounted) return;
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Restarting…')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Restarting…')));
     await Future.delayed(const Duration(milliseconds: 800));
     await SystemNavigator.pop();
   }
@@ -722,38 +570,28 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
 
-    final selected = await showAppSheet<_CalendarChoice>(
+    final selected = await showAppOptionSheet<_CalendarChoice>(
       context,
-      builder: (sheetContext) => ListView(
-        shrinkWrap: true,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.auto_awesome_outlined),
-            title: const Text('Default writable calendar'),
-            subtitle: const Text('Use Android primary calendar when possible'),
-            onTap: () =>
-                Navigator.pop(sheetContext, const _CalendarChoice.useDefault()),
+      title: 'Calendar',
+      options: [
+        AppSheetOption(
+          value: const _CalendarChoice.useDefault(),
+          title: 'Default writable calendar',
+          subtitle: 'Use Android primary calendar when possible',
+          icon: Icons.auto_awesome_outlined,
+          selected: profileState.currentProfile?.calendarId == null,
+        ),
+        for (final calendar in calendars)
+          AppSheetOption(
+            value: _CalendarChoice.selected(calendar),
+            title: calendar.name,
+            subtitle: [
+              if (calendar.accountName.isNotEmpty) calendar.accountName,
+              if (calendar.isPrimary) 'Primary',
+            ].join(' • '),
+            selected: profileState.currentProfile?.calendarId == calendar.id,
           ),
-          const Divider(height: 1),
-          for (final calendar in calendars)
-            ListTile(
-              title: Text(calendar.name),
-              subtitle: Text(
-                [
-                  if (calendar.accountName.isNotEmpty) calendar.accountName,
-                  if (calendar.isPrimary) 'Primary',
-                ].join(' • '),
-              ),
-              trailing: profileState.currentProfile?.calendarId == calendar.id
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(
-                sheetContext,
-                _CalendarChoice.selected(calendar),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
 
     if (selected == null || !context.mounted) return;
@@ -768,32 +606,22 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _chooseCalendarReminder(BuildContext context) async {
     final profileState = context.read<ProfileState>();
     final current = profileState.currentProfile?.calendarReminderMinutes;
-    final selected = await showDialog<int>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Calendar Reminder'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(dialogContext, -1),
-            child: Row(
-              children: [
-                const Expanded(child: Text('No reminder')),
-                if (current == null) const Icon(Icons.check),
-              ],
-            ),
+    final selected = await showAppOptionSheet<int>(
+      context,
+      title: 'Calendar reminder',
+      options: [
+        AppSheetOption(
+          value: -1,
+          title: 'No reminder',
+          selected: current == null,
+        ),
+        for (final minutes in const [0, 5, 10, 15, 30, 60])
+          AppSheetOption(
+            value: minutes,
+            title: _formatReminder(minutes),
+            selected: current == minutes,
           ),
-          for (final minutes in const [0, 5, 10, 15, 30, 60])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext, minutes),
-              child: Row(
-                children: [
-                  Expanded(child: Text(_formatReminder(minutes))),
-                  if (current == minutes) const Icon(Icons.check),
-                ],
-              ),
-            ),
-        ],
-      ),
+      ],
     );
 
     if (selected == null || !context.mounted) return;
@@ -903,31 +731,36 @@ class _SettingsPageState extends State<SettingsPage> {
     } else {
       final shouldDelete = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Remove Calendar Events?'),
-          content: const Text(
-            'Do you want to clear all Taskdroid events from your system calendar?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep Events'),
+        builder: (dialogContext) {
+          final colorScheme = Theme.of(dialogContext).colorScheme;
+          return AlertDialog(
+            title: const Text('Remove Calendar Events?'),
+            content: const Text(
+              'Do you want to clear all Taskdroid events from your system '
+              'calendar?',
             ),
-            FilledButton.tonal(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-                backgroundColor: Theme.of(context).colorScheme.errorContainer,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Keep Events'),
               ),
-              child: const Text('Remove All'),
-            ),
-          ],
-        ),
+              FilledButton.tonal(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colorScheme.errorContainer,
+                  foregroundColor: colorScheme.onErrorContainer,
+                ),
+                child: const Text('Remove All'),
+              ),
+            ],
+          );
+        },
       );
 
-      if (!context.mounted) return;
+      // Dismissing the dialog (back / tap outside) cancels disabling sync.
+      if (shouldDelete == null || !context.mounted) return;
 
-      if (shouldDelete == true) {
+      if (shouldDelete) {
         final count = await calendarService.deleteAllEvents();
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -942,17 +775,20 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _editRecurrenceLimit(BuildContext context) async {
     final current = context.read<TaskState>().recurrenceLimit;
-    final result = await showDialog<int>(
-      context: context,
-      builder: (_) => _RecurrenceLimitDialog(currentValue: current),
+    final result = await showAppSheet<int>(
+      context,
+      scrollControlled: true,
+      builder: (_) => RecurrenceLimitSheet(currentValue: current),
     );
     if (result == null || !context.mounted) return;
-    await context.read<ProfileState>().setRecurrenceLimitForCurrentProfile(
-      result,
-    );
-    if (!context.mounted) return;
     final error = await context.read<TaskState>().setRecurrenceLimit(result);
     if (!context.mounted) return;
+    if (error == null) {
+      await context.read<ProfileState>().setRecurrenceLimitForCurrentProfile(
+        result,
+      );
+      if (!context.mounted) return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -974,58 +810,28 @@ class _CalendarChoice {
   const _CalendarChoice.selected(this.calendar);
 }
 
-class _RecurrenceLimitDialog extends StatefulWidget {
-  const _RecurrenceLimitDialog({required this.currentValue});
+/// Edits the recurring-instance limit. Pops with the new limit, or `null` on
+/// cancel; Save stays disabled until the text is a whole number from 0 to 128.
+@visibleForTesting
+class RecurrenceLimitSheet extends StatelessWidget {
+  const RecurrenceLimitSheet({super.key, required this.currentValue});
 
   final int currentValue;
 
-  @override
-  State<_RecurrenceLimitDialog> createState() => _RecurrenceLimitDialogState();
-}
-
-class _RecurrenceLimitDialogState extends State<_RecurrenceLimitDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.currentValue.toString());
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
+  static int? _parse(String text) {
+    final parsed = int.tryParse(text.trim());
+    if (parsed == null || parsed < 0 || parsed > 128) return null;
+    return parsed;
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Recurring instances ahead'),
-      content: TextField(
-        controller: _controller,
-        keyboardType: TextInputType.number,
-        decoration: const InputDecoration(
-          labelText: 'Limit (0-128, 0 = Off)',
-          border: OutlineInputBorder(),
-          isDense: true,
-        ),
-        autofocus: true,
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final parsed = int.tryParse(_controller.text);
-            if (parsed == null || parsed < 0 || parsed > 128) return;
-            Navigator.pop(context, parsed);
-          },
-          child: const Text('Save'),
-        ),
-      ],
+    return AppTextInputSheet<int>(
+      title: 'Recurring instances',
+      initialText: '$currentValue',
+      parse: _parse,
+      helperText: '0–128, 0 turns generation off',
+      keyboardType: TextInputType.number,
     );
   }
 }

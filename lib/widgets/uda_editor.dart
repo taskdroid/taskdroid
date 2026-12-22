@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:taskdroid/src/rust/api.dart';
+import 'package:taskdroid/theme/tokens.dart';
 
 class UdaEditor extends StatefulWidget {
   final List<UdaPair> initialUdas;
@@ -68,9 +69,10 @@ class _UdaEditorState extends State<UdaEditor> {
       _rows.add(newRow);
     });
 
-    // auto-focus after build
+    // Focus the new row's key field once it is built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      FocusScope.of(context).requestFocus(FocusNode());
+      if (!mounted || !_rows.contains(newRow)) return;
+      newRow.keyFocus.requestFocus();
     });
   }
 
@@ -93,130 +95,71 @@ class _UdaEditorState extends State<UdaEditor> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
+            // Same style as the task editor's own section titles.
             Text(
               'Custom Attributes',
               style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: colorScheme.primary,
+                fontWeight: FontWeight.w600,
+                color: colorScheme.onSurfaceVariant,
               ),
             ),
-            ElevatedButton.icon(
+            TextButton.icon(
               onPressed: _addRow,
-              icon: const Icon(Icons.add_circle_outline, size: 18),
+              icon: const Icon(Icons.add, size: 18),
               label: const Text('Add Attribute'),
-              style: ElevatedButton.styleFrom(
-                elevation: 0,
-                backgroundColor: colorScheme.secondaryContainer,
-                foregroundColor: colorScheme.onSecondaryContainer,
-                visualDensity: VisualDensity.compact,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpace.sm),
 
         if (_rows.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: colorScheme.outline.withValues(alpha: 0.1),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpace.md),
+            child: Text(
+              'No custom attributes defined',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
               ),
-            ),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.extension_off_outlined,
-                  color: colorScheme.outline,
-                  size: 32,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'No custom attributes defined',
-                  style: TextStyle(
-                    color: colorScheme.onSurfaceVariant,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
             ),
           ),
 
-        ..._rows.asMap().entries.map((entry) {
-          final index = entry.key;
-          final row = entry.value;
-
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8.0),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.4,
-                ),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: colorScheme.outline.withValues(alpha: 0.1),
-                ),
+        for (final (index, row) in _rows.indexed) ...[
+          if (index > 0) const SizedBox(height: AppSpace.sm),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(AppRadius.input),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: AppSpace.md,
+                top: AppSpace.xs,
+                bottom: AppSpace.xs,
               ),
               child: Row(
                 children: [
-                  // Key Input
                   Expanded(
                     flex: 2,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: TextField(
-                        controller: row.keyController,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                        decoration: const InputDecoration(
-                          hintText: 'Key',
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          isDense: true,
-                        ),
-                        onChanged: (_) => _notifyChanged(),
+                    child: TextField(
+                      controller: row.keyController,
+                      focusNode: row.keyFocus,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
+                      decoration: _fieldDecoration('Key'),
+                      onChanged: (_) => _notifyChanged(),
                     ),
                   ),
-
-                  // Divider
-                  Container(
-                    height: 24,
-                    width: 1,
-                    color: colorScheme.outline.withValues(alpha: 0.2),
-                  ),
-
-                  // Value Input
+                  const SizedBox(width: AppSpace.md),
                   Expanded(
                     flex: 3,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: TextField(
-                        controller: row.valueController,
-                        style: const TextStyle(fontSize: 14),
-                        decoration: const InputDecoration(
-                          hintText: 'Value',
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          isDense: true,
-                        ),
-                        onChanged: (_) => _notifyChanged(),
-                      ),
+                    child: TextField(
+                      controller: row.valueController,
+                      style: theme.textTheme.bodyLarge,
+                      decoration: _fieldDecoration('Value'),
+                      onChanged: (_) => _notifyChanged(),
                     ),
                   ),
-
-                  // Delete Button
                   IconButton(
                     icon: Icon(
                       Icons.delete_outline,
@@ -229,9 +172,25 @@ class _UdaEditorState extends State<UdaEditor> {
                 ],
               ),
             ),
-          );
-        }),
+          ),
+        ],
       ],
+    );
+  }
+
+  /// Borderless and unfilled: the row's own fill is the field.
+  static InputDecoration _fieldDecoration(String hint) {
+    return InputDecoration(
+      hintText: hint,
+      isDense: true,
+      filled: false,
+      contentPadding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+      errorBorder: InputBorder.none,
+      focusedErrorBorder: InputBorder.none,
     );
   }
 }
@@ -239,11 +198,13 @@ class _UdaEditorState extends State<UdaEditor> {
 class UdaRowModel {
   final TextEditingController keyController;
   final TextEditingController valueController;
+  final FocusNode keyFocus = FocusNode();
 
   UdaRowModel({required this.keyController, required this.valueController});
 
   void dispose() {
     keyController.dispose();
     valueController.dispose();
+    keyFocus.dispose();
   }
 }

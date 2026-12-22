@@ -37,19 +37,41 @@ String sanitizeProfileName(String name) {
   return s.trim();
 }
 
-Future<Directory> resolveProfileStorageDir(Profile profile) async {
-  final basePath = await getGlobalStoragePath();
+/// Whether [name] would share a storage folder with one of [profiles].
+///
+/// Two names collide when they sanitise to the same folder name (ignoring
+/// case, since Android external storage is case-insensitive), even if the
+/// names themselves differ. The profile with id [exceptId] (the one being
+/// edited) is ignored.
+bool profileNameCollides(
+  String name,
+  Iterable<Profile> profiles, {
+  String? exceptId,
+}) {
+  final sanitized = sanitizeProfileName(name).toLowerCase();
+  return profiles.any(
+    (p) =>
+        p.id != exceptId && sanitizeProfileName(p.name).toLowerCase() == sanitized,
+  );
+}
+
+Future<Directory> resolveProfileStorageDir(Profile profile) async =>
+    _migrateLegacyDirectory(await getGlobalStoragePath(), profile);
+
+/// Returns [profile]'s name-based directory under [basePath], first renaming
+/// its legacy ID-based directory to it if only the legacy one exists.
+Future<Directory> _migrateLegacyDirectory(
+  String basePath,
+  Profile profile,
+) async {
   final dirName = sanitizeProfileName(profile.name);
   final profileDir = Directory('$basePath/$dirName/');
-
-  // legacy migration: rename old ID-based directory to name-based
   final oldDir = Directory('$basePath/${profile.id}/');
   if (await oldDir.exists() && !await profileDir.exists()) {
     if (!await _moveDirectory(oldDir, profileDir)) {
       debugPrint('Legacy directory migration failed for ${profile.id}');
     }
   }
-
   return profileDir;
 }
 
@@ -102,13 +124,7 @@ Future<String> getDefaultStoragePath() async {
 Future<void> migrateLegacyProfileDirectories(List<Profile> profiles) async {
   final basePath = await getGlobalStoragePath();
   for (final profile in profiles) {
-    final dirName = sanitizeProfileName(profile.name);
-    final newDir = Directory('$basePath/$dirName/');
-    final oldDir = Directory('$basePath/${profile.id}/');
-    if (!await oldDir.exists() || await newDir.exists()) continue;
-    if (!await _moveDirectory(oldDir, newDir)) {
-      debugPrint('Legacy migration failed for ${profile.id}');
-    }
+    await _migrateLegacyDirectory(basePath, profile);
   }
 }
 

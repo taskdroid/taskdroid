@@ -257,9 +257,4 @@ class TaskTabService {
   void dispose() {
     _saveTabTimer?.cancel();
   }
-
-  void clear() {
-    _filterTabs = [];
-    _currentTabId = null;
-  }
 }

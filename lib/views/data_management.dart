@@ -3,7 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/services/backup_file_io.dart';
+import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/widgets/app_drawer.dart';
+import 'package:taskdroid/widgets/common/app_confirm_dialog.dart';
+import 'package:taskdroid/widgets/common/app_list_row.dart';
 import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
 
@@ -19,6 +22,8 @@ class _DataManagementPageState extends State<DataManagementPage>
   late TabController _tabController;
   final TextEditingController _importController = TextEditingController();
   bool _includeDeleted = false;
+  bool _isExporting = false;
+  bool _isImporting = false;
   String? _exportResult;
 
   @override
@@ -40,17 +45,14 @@ class _DataManagementPageState extends State<DataManagementPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Data Management',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: const Text('Data Management'),
         bottom: TabBar(
           controller: _tabController,
           indicatorSize: TabBarIndicatorSize.tab,
           dividerColor: Colors.transparent,
           tabs: const [
-            Tab(text: 'Export', icon: Icon(Icons.upload_rounded)),
-            Tab(text: 'Import', icon: Icon(Icons.download_rounded)),
+            Tab(text: 'Export'),
+            Tab(text: 'Import'),
           ],
         ),
       ),
@@ -69,33 +71,49 @@ class _DataManagementPageState extends State<DataManagementPage>
     );
   }
 
+  static const _tabPadding = EdgeInsets.fromLTRB(
+    AppSpace.lg,
+    AppSpace.lg,
+    AppSpace.lg,
+    AppSpace.xl,
+  );
+
+  static final _buttonStyle = ButtonStyle(
+    shape: const WidgetStatePropertyAll(StadiumBorder()),
+    minimumSize: const WidgetStatePropertyAll(Size.fromHeight(AppRow.single)),
+  );
+
+  Widget _buildDescription(ThemeData theme, String text) {
+    return Text(
+      text,
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+
   Widget _buildExportTab(
     BuildContext context,
     TaskState taskState,
     ThemeData theme,
   ) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+      padding: _tabPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const AppSectionHeader('Backup & Export'),
-          Text(
-            'Generate a Taskwarrior-compatible JSON backup of your tasks. '
-            'The file can be imported by Taskwarrior 3 or used to migrate your data to another device or profile.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+          _buildDescription(
+            theme,
+            'A Taskwarrior-compatible JSON backup. '
+            'Import it in Taskwarrior 3 or another profile.',
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           AppSectionCard(
-            child: SwitchListTile(
-              title: const Text(
-                'Include History',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: const Text('Export completed and deleted tasks'),
+            child: AppListRow.toggle(
+              title: 'Include history',
+              subtitle: 'Export completed and deleted tasks',
               value: _includeDeleted,
               onChanged: (val) {
                 setState(() {
@@ -106,49 +124,46 @@ class _DataManagementPageState extends State<DataManagementPage>
             ),
           ),
 
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            height: 54,
-            child: FilledButton.icon(
-              onPressed: taskState.isLoading
-                  ? null
-                  : () => _performExport(context, taskState),
-              icon: taskState.isLoading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.analytics_outlined),
-              label: Text(
-                taskState.isLoading ? 'Processing...' : 'Generate Backup JSON',
-              ),
+          const SizedBox(height: AppSpace.xl),
+          FilledButton.icon(
+            onPressed: _isExporting || _isImporting || taskState.isLoading
+                ? null
+                : () => _performExportToFile(context, taskState),
+            icon: const Icon(Icons.save_alt_rounded),
+            label: Text(
+              _isExporting || taskState.isLoading
+                  ? 'Processing...'
+                  : 'Save Backup to File',
             ),
+            style: _buttonStyle,
           ),
 
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 54,
-            child: FilledButton.tonalIcon(
-              onPressed: taskState.isLoading
-                  ? null
-                  : () => _performExportToFile(context, taskState),
-              icon: const Icon(Icons.save_alt_rounded),
-              label: Text(
-                taskState.isLoading ? 'Processing...' : 'Save Backup to File',
-              ),
+          const SizedBox(height: AppSpace.md),
+          FilledButton.tonalIcon(
+            onPressed: _isExporting || _isImporting || taskState.isLoading
+                ? null
+                : () => _performExport(context, taskState),
+            icon: _isExporting || taskState.isLoading
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                  )
+                : const Icon(Icons.analytics_outlined),
+            label: Text(
+              _isExporting || taskState.isLoading
+                  ? 'Processing...'
+                  : 'Generate Backup JSON',
             ),
+            style: _buttonStyle,
           ),
 
           if (_exportResult != null) ...[
-            const SizedBox(height: 32),
+            const SizedBox(height: AppSpace.xl),
             const AppSectionHeader('Export Result'),
-            const SizedBox(height: 8),
             _buildCodePreview(context, _exportResult!),
           ],
         ],
@@ -158,18 +173,15 @@ class _DataManagementPageState extends State<DataManagementPage>
 
   Widget _buildCodePreview(BuildContext context, String code) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outline.withValues(alpha: 0.2)),
-      ),
+    return AppSectionCard(
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.lg,
+              vertical: AppSpace.sm,
+            ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -177,11 +189,12 @@ class _DataManagementPageState extends State<DataManagementPage>
                   'TASKS_BACKUP.JSON',
                   style: theme.textTheme.labelSmall?.copyWith(
                     letterSpacing: 1.1,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                IconButton.filledTonal(
+                IconButton(
                   icon: const Icon(Icons.copy_rounded, size: 18),
+                  tooltip: 'Copy',
                   visualDensity: VisualDensity.compact,
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: code));
@@ -193,17 +206,16 @@ class _DataManagementPageState extends State<DataManagementPage>
               ],
             ),
           ),
-          const Divider(height: 1),
-          Container(
+          const SizedBox(height: AppSpace.xs),
+          SizedBox(
             height: 250,
             width: double.infinity,
-            padding: const EdgeInsets.all(16),
             child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpace.lg),
               child: SelectableText(
                 code,
-                style: const TextStyle(
+                style: theme.textTheme.bodySmall?.copyWith(
                   fontFamily: 'monospace',
-                  fontSize: 12,
                   height: 1.5,
                 ),
               ),
@@ -220,99 +232,89 @@ class _DataManagementPageState extends State<DataManagementPage>
     ThemeData theme,
   ) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+      padding: _tabPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const AppSectionHeader('Restore & Import'),
-          Text(
-            'Paste a Taskwarrior JSON export or a Taskdroid backup. Tasks are matched by UUID, so importing the same file twice updates instead of duplicating.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+          _buildDescription(
+            theme,
+            'Paste a Taskwarrior export or Taskdroid backup. '
+            'Tasks match by UUID, so re-importing updates them.',
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppSpace.xl),
 
           AppSectionCard(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpace.lg),
             child: Column(
               children: [
                 TextField(
                   controller: _importController,
                   maxLines: 8,
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     hintText: '[{"uuid": "...", "description": "..."}]',
-                    hintStyle: TextStyle(
-                      color: theme.colorScheme.onSurfaceVariant.withValues(
-                        alpha: 0.5,
-                      ),
-                    ),
                     alignLabelWithHint: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                  ),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                  ),
+                ),
+                const SizedBox(height: AppSpace.md),
+                // Stacked full width: side by side, both labels wrap to two
+                // lines on a phone.
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final json = await pickBackupFile();
+                          if (!mounted || json == null) return;
+                          _importController.text = json;
+                        } on Exception {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Failed to read the selected file'),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.folder_open_rounded),
+                      label: const Text('Pick JSON File'),
+                      style: _buttonStyle,
                     ),
-                  ),
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      try {
-                        final json = await pickBackupFile();
-                        if (!mounted || json == null) return;
-                        _importController.text = json;
-                      } on Exception {
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Failed to read the selected file'),
-                          ),
+                    const SizedBox(height: AppSpace.sm),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final data = await Clipboard.getData(
+                          Clipboard.kTextPlain,
                         );
-                      }
-                    },
-                    icon: const Icon(Icons.folder_open_rounded),
-                    label: const Text('Pick JSON File'),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final data = await Clipboard.getData(
-                        Clipboard.kTextPlain,
-                      );
-                      if (data?.text != null) {
+                        if (!mounted || data?.text == null) return;
                         _importController.text = data!.text!;
-                      }
-                    },
-                    icon: const Icon(Icons.paste_rounded),
-                    label: const Text('Paste from Clipboard'),
-                  ),
+                      },
+                      icon: const Icon(Icons.paste_rounded),
+                      label: const Text('Paste from Clipboard'),
+                      style: _buttonStyle,
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            height: 54,
-            child: FilledButton.icon(
-              onPressed: taskState.isLoading
-                  ? null
-                  : () => _performImport(context, taskState),
-              icon: const Icon(Icons.publish_rounded),
-              label: Text(
-                taskState.isLoading ? 'Importing...' : 'Start Import',
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: theme.colorScheme.tertiary,
-                foregroundColor: theme.colorScheme.onTertiary,
-              ),
+          const SizedBox(height: AppSpace.xl),
+          FilledButton.icon(
+            onPressed: _isImporting || _isExporting || taskState.isLoading
+                ? null
+                : () => _performImport(context, taskState),
+            icon: const Icon(Icons.publish_rounded),
+            label: Text(
+              _isImporting || taskState.isLoading
+                  ? 'Importing...'
+                  : 'Start Import',
             ),
+            style: _buttonStyle,
           ),
         ],
       ),
@@ -320,76 +322,68 @@ class _DataManagementPageState extends State<DataManagementPage>
   }
 
   Future<void> _performExport(BuildContext context, TaskState taskState) async {
-    final result = await _generateExport(context, taskState);
-    if (!mounted || result == null) return;
-    setState(() => _exportResult = result);
+    if (_isExporting || _isImporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final result = await _generateExport(context, taskState);
+      if (!mounted || result == null) return;
+      setState(() => _exportResult = result);
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
   }
 
   Future<void> _performExportToFile(
     BuildContext context,
     TaskState taskState,
   ) async {
-    final result = await _generateExport(context, taskState);
-    if (!mounted || result == null) return;
+    if (_isExporting || _isImporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final result = await _generateExport(context, taskState);
+      if (!mounted || result == null) return;
 
-    final now = DateTime.now();
-    final date =
-        '${now.year}-'
-        '${now.month.toString().padLeft(2, '0')}-'
-        '${now.day.toString().padLeft(2, '0')}';
+      final now = DateTime.now();
+      final date =
+          '${now.year}-'
+          '${now.month.toString().padLeft(2, '0')}-'
+          '${now.day.toString().padLeft(2, '0')}';
 
-    final saved = await saveBackupFile(
-      result,
-      suggestedName: 'taskdroid-backup-$date.json',
-    );
-    if (!context.mounted) return;
+      final saved = await saveBackupFile(
+        result,
+        suggestedName: 'taskdroid-backup-$date.json',
+      );
+      if (!context.mounted) return;
 
-    final message = switch (saved) {
-      true => 'Backup saved to file',
-      false => 'Failed to save backup',
-      null => 'Save cancelled',
-    };
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: switch (saved) {
-          true => Colors.green,
-          false => Colors.red,
-          null => null,
-        },
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+      final message = switch (saved) {
+        true => 'Backup saved to file',
+        false => 'Failed to save backup',
+        null => 'Save cancelled',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
   }
 
   Future<String?> _generateExport(
     BuildContext context,
     TaskState taskState,
   ) async {
-    final count = await taskState.getTotalTaskCount();
+    final count = await taskState.getTotalTaskCount(unfiltered: true);
     if (!context.mounted) return null;
 
     if (count > 500) {
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Large Data Set'),
-          content: Text(
+      final confirm = await showAppConfirmDialog(
+        context,
+        title: 'Large Data Set',
+        message:
             'You are about to export $count tasks. This may take a moment.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Continue'),
-            ),
-          ],
-        ),
+        confirmLabel: 'Continue',
       );
-      if (confirm != true) return null;
+      if (!confirm) return null;
     }
 
     if (!context.mounted) return null;
@@ -403,7 +397,7 @@ class _DataManagementPageState extends State<DataManagementPage>
               height: 20,
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
-            SizedBox(width: 12),
+            SizedBox(width: AppSpace.md),
             Text('Generating export...'),
           ],
         ),
@@ -411,46 +405,46 @@ class _DataManagementPageState extends State<DataManagementPage>
       ),
     );
 
+    String? exported;
     try {
-      return await taskState.exportData(includeDeleted: _includeDeleted);
+      exported = await taskState.exportData(includeDeleted: _includeDeleted);
     } finally {
       snackBar.close();
     }
+    if (exported == null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Failed to export tasks'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+    return exported;
   }
 
   Future<void> _performImport(BuildContext context, TaskState taskState) async {
+    if (_isImporting || _isExporting) return;
     final json = _importController.text.trim();
     if (json.isEmpty) return;
 
-    final theme = Theme.of(context); // Define theme here
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Import'),
-        content: const Text(
-          'This will merge these tasks into your current profile. This action can only be reverted using "Undo" if available.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: theme.colorScheme.tertiary,
-              foregroundColor: theme.colorScheme.onTertiary,
-            ),
-            child: const Text('Import'),
-          ),
-        ],
-      ),
+    final confirm = await showAppConfirmDialog(
+      context,
+      title: 'Confirm Import',
+      message:
+          'This will merge these tasks into your current profile. This action '
+          'can only be reverted using "Undo" if available.',
+      confirmLabel: 'Import',
     );
 
-    if (confirm != true || !context.mounted) return;
+    if (!confirm || !context.mounted) return;
 
-    final error = await taskState.importData(json);
+    setState(() => _isImporting = true);
+    String? error;
+    try {
+      error = await taskState.importData(json);
+    } finally {
+      if (mounted) setState(() => _isImporting = false);
+    }
     if (!context.mounted) return;
 
     if (error == null) {
@@ -458,7 +452,6 @@ class _DataManagementPageState extends State<DataManagementPage>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Import successful!'),
-          backgroundColor: Colors.green,
           behavior: SnackBarBehavior.floating,
         ),
       );

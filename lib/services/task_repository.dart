@@ -103,19 +103,6 @@ class TaskRepository {
     }
   }
 
-  void clearProfile() {
-    _taskManager = null;
-    _readyTasks = [];
-    _waitingTasks = [];
-    _scheduledTasks = [];
-    _allTasks = [];
-    _allAutocompleteTasks = [];
-    _taskByUuid.clear();
-    _currentProfileId = null;
-    _recurrenceLimit = 1;
-    _error = null;
-  }
-
   // --- task fetch/refresh
 
   /// Loads tasks for [effectiveSearchQuery].
@@ -273,65 +260,38 @@ class TaskRepository {
     }
   }
 
-  Future<String?> markTaskDone(String uuid) async {
-    if (_taskManager == null) return 'No profile loaded';
+  /// Runs [action] on the loaded manager. Returns 'No profile loaded' when
+  /// none is loaded, the error text when [action] throws, and null otherwise.
+  Future<String?> _withManager(
+    Future<void> Function(TaskManager manager) action,
+  ) async {
+    final manager = _taskManager;
+    if (manager == null) return 'No profile loaded';
     try {
-      await _taskManager!.doneTasks(uuidStrs: [uuid]);
+      await action(manager);
       return null;
     } catch (e) {
       return e.toString();
     }
   }
 
-  Future<String?> deleteTask(String uuid) async {
-    if (_taskManager == null) return 'No profile loaded';
-    try {
-      await _taskManager!.deleteTasks(uuidStrs: [uuid]);
-      return null;
-    } catch (e) {
-      return e.toString();
-    }
-  }
+  Future<String?> markTaskDone(String uuid) =>
+      _withManager((m) => m.doneTasks(uuidStrs: [uuid]));
 
-  Future<String?> deleteTaskSingle(String uuid) async {
-    if (_taskManager == null) return 'No profile loaded';
-    try {
-      await _taskManager!.deleteTaskSingle(uuidStr: uuid);
-      return null;
-    } catch (e) {
-      return e.toString();
-    }
-  }
+  Future<String?> deleteTask(String uuid) =>
+      _withManager((m) => m.deleteTasks(uuidStrs: [uuid]));
 
-  Future<String?> deleteTaskSeries(String uuid) async {
-    if (_taskManager == null) return 'No profile loaded';
-    try {
-      await _taskManager!.deleteTaskSeries(uuidStr: uuid);
-      return null;
-    } catch (e) {
-      return e.toString();
-    }
-  }
+  Future<String?> deleteTaskSingle(String uuid) =>
+      _withManager((m) => m.deleteTaskSingle(uuidStr: uuid));
 
-  Future<String?> markTaskDoneSingle(String uuid) async {
-    if (_taskManager == null) return 'No profile loaded';
-    try {
-      await _taskManager!.doneTaskSingle(uuidStr: uuid);
-      return null;
-    } catch (e) {
-      return e.toString();
-    }
-  }
+  Future<String?> deleteTaskSeries(String uuid) =>
+      _withManager((m) => m.deleteTaskSeries(uuidStr: uuid));
 
-  Future<String?> updateTask(String uuid, UpdateTaskParams params) async {
-    if (_taskManager == null) return 'No profile loaded';
-    try {
-      await _taskManager!.updateTask(uuidStr: uuid, params: params);
-      return null;
-    } catch (e) {
-      return e.toString();
-    }
-  }
+  Future<String?> markTaskDoneSingle(String uuid) =>
+      _withManager((m) => m.doneTaskSingle(uuidStr: uuid));
+
+  Future<String?> updateTask(String uuid, UpdateTaskParams params) =>
+      _withManager((m) => m.updateTask(uuidStr: uuid, params: params));
 
   Future<String?> undo() async {
     if (_taskManager == null) return 'No profile loaded';
@@ -366,16 +326,12 @@ class TaskRepository {
     }
   }
 
-  Future<String?> setRecurrenceLimit(int limit) async {
-    if (_taskManager == null) return 'No profile loaded';
+  Future<String?> setRecurrenceLimit(int limit) {
     final normalized = limit < 0 ? 0 : limit;
-    try {
-      await _taskManager!.setRecurrenceLimit(limit: BigInt.from(normalized));
+    return _withManager((m) async {
+      await m.setRecurrenceLimit(limit: BigInt.from(normalized));
       _recurrenceLimit = normalized;
-      return null;
-    } catch (e) {
-      return e.toString();
-    }
+    });
   }
 
   // --- import/export

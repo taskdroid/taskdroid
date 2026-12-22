@@ -1,38 +1,102 @@
 //! Platform TLS trust-store initialization.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 
-/// The value chosen on the first call to [`configure`]. The CA bundle and the
-/// environment variables pointing at it are set up once, so changing this
-/// later in the same process would have no effect; the setting is applied
-/// once at startup and changes require a restart.
-static TRUST_USER_CERTS: OnceLock<bool> = OnceLock::new();
+/// How HTTPS trust is set up in this process, decided on the first call to
+/// [`configure`].
+#[derive(Debug)]
+enum Mode {
+    /// Not Android, or `SSL_CERT_FILE`/`SSL_CERT_DIR` came from outside the
+    /// app: nothing for us to manage.
+    Unmanaged,
+    /// `SSL_CERT_FILE` points at a bundle we wrote. Rewriting that file
+    /// changes trust for every HTTPS client built afterwards.
+    #[cfg(target_os = "android")]
+    Bundle(std::path::PathBuf),
+    /// The bundle could not be written and `SSL_CERT_DIR` points at the
+    /// system store. User CAs cannot be added until the app restarts.
+    #[cfg(target_os = "android")]
+    SystemOnly,
+}
+
+static MODE: Mutex<Option<Mode>> = Mutex::new(None);
 
 /// Prepares the native certificate store used for HTTPS.
 ///
 /// TaskChampion's sync client and the server test both use reqwest, which
 /// loads root certificates through `rustls-native-certs` each time a client
-/// is built, so this must run before any HTTPS request. On Android that crate
-/// only knows about the Termux CA bundle, so we hand it a bundle built from
+/// is built, and each sync builds a new client. On Android that crate only
+/// knows about the Termux CA bundle, so we hand it a bundle built from
 /// Android's own trust store via `SSL_CERT_FILE`.
 ///
 /// `trust_user_certs` controls whether CAs installed through Android Settings
-/// are added to the bundle. Only the first call in a process has an effect.
-pub(crate) fn configure(trust_user_certs: bool) {
-    TRUST_USER_CERTS.get_or_init(|| {
-        #[cfg(target_os = "android")]
-        android::init(trust_user_certs);
-        trust_user_certs
-    });
+/// are added to the bundle. The first call sets the environment variable and
+/// must run before any HTTPS request; later calls rewrite the bundle in place,
+/// so a change applies to the next sync without restarting the app.
+/// Returns `true` if the setting was applied (or is unmanaged off Android),
+/// or `false` on Android if the CA bundle could not be created or rewritten.
+pub(crate) fn configure(trust_user_certs: bool) -> bool {
+    let mut mode = MODE.lock().unwrap_or_else(PoisonError::into_inner);
+    match mode.as_ref() {
+        None => {
+            let (next, applied) = init(trust_user_certs);
+            *mode = Some(next);
+            applied
+        }
+        Some(current) => reconfigure(current, trust_user_certs),
+    }
 }
 
 /// Applies the default (system CAs only) if the app did not configure TLS.
 pub(crate) fn ensure_init() {
-    configure(false);
+    let mut mode = MODE.lock().unwrap_or_else(PoisonError::into_inner);
+    if mode.is_none() {
+        let (next, _) = init(false);
+        *mode = Some(next);
+    }
+}
+
+fn init(trust_user_certs: bool) -> (Mode, bool) {
+    #[cfg(target_os = "android")]
+    return android::init(trust_user_certs);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = trust_user_certs;
+        (Mode::Unmanaged, true)
+    }
+}
+
+#[cfg_attr(not(target_os = "android"), allow(unused_variables))]
+fn reconfigure(mode: &Mode, trust_user_certs: bool) -> bool {
+    match mode {
+        Mode::Unmanaged => {
+            #[cfg(target_os = "android")]
+            {
+                tracing::warn!(
+                    trust_user_certs,
+                    "TLS: trust store is unmanaged; trust change not applied"
+                );
+                false
+            }
+            #[cfg(not(target_os = "android"))]
+            true
+        }
+        #[cfg(target_os = "android")]
+        Mode::Bundle(path) => android::rebuild(path, trust_user_certs),
+        #[cfg(target_os = "android")]
+        Mode::SystemOnly => {
+            tracing::warn!(
+                trust_user_certs,
+                "TLS: CA bundle unavailable; trust change applies after restart"
+            );
+            false
+        }
+    }
 }
 
 #[cfg(target_os = "android")]
 mod android {
+    use super::Mode;
     use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
     use tracing::{info, warn};
@@ -47,26 +111,75 @@ mod android {
     /// Android encodes the user id in the uid: `uid = user_id * 100000 + app_id`.
     const PER_USER_RANGE: u32 = 100_000;
 
-    pub(super) fn init(trust_user_certs: bool) {
+    pub(super) fn init(trust_user_certs: bool) -> (Mode, bool) {
         if ["SSL_CERT_FILE", "SSL_CERT_DIR"]
             .iter()
             .any(|var| std::env::var_os(var).is_some_and(|value| !value.is_empty()))
         {
             info!("TLS: using preconfigured SSL_CERT_FILE/SSL_CERT_DIR");
-            return;
+            return (Mode::Unmanaged, false);
         }
 
-        let system_dir = SYSTEM_DIRS.iter().map(Path::new).find(|dir| dir.is_dir());
-
-        let Ok(uid) = std::fs::metadata("/proc/self").map(|meta| meta.uid()) else {
+        let Some(user_id) = user_id() else {
             warn!("TLS: cannot determine uid; using system CAs only");
-            return set_cert_dir(system_dir);
+            return (set_cert_dir(system_dir()), false);
         };
-        let user_id = uid / PER_USER_RANGE;
-        let user_dir = PathBuf::from(format!("/data/misc/user/{user_id}"));
 
+        let bundle = load(user_id, trust_user_certs);
+        if bundle.system + bundle.user == 0 {
+            warn!("TLS: no Android CA certificates found; HTTPS sync will fail");
+            return (Mode::Unmanaged, false);
+        }
+
+        match bundle_path(user_id).and_then(|path| super::write_atomically(&path, &bundle.pem).map(|()| path))
+        {
+            Ok(path) => {
+                set_env("SSL_CERT_FILE", &path);
+                (Mode::Bundle(path), true)
+            }
+            Err(e) => {
+                // TLS trusts nothing if the bundle is unreadable, so fall back
+                // to the system store alone to keep public CAs working.
+                warn!("TLS: cannot write CA bundle ({e}); using system CAs only");
+                (set_cert_dir(system_dir()), false)
+            }
+        }
+    }
+
+    /// Rebuilds the bundle at `path`, which `SSL_CERT_FILE` already points
+    /// at. The environment is left alone: changing it while a sync may be
+    /// reading it is unsound.
+    pub(super) fn rebuild(path: &Path, trust_user_certs: bool) -> bool {
+        let Some(user_id) = user_id() else {
+            warn!("TLS: cannot determine uid; keeping the old bundle");
+            return false;
+        };
+        let bundle = load(user_id, trust_user_certs);
+        if bundle.system + bundle.user == 0 {
+            warn!("TLS: no Android CA certificates found; keeping the old bundle");
+            return false;
+        }
+        if let Err(e) = super::write_atomically(path, &bundle.pem) {
+            warn!("TLS: cannot rewrite CA bundle ({e}); keeping the old one");
+            return false;
+        }
+        true
+    }
+
+    fn system_dir() -> Option<&'static Path> {
+        SYSTEM_DIRS.iter().map(Path::new).find(|dir| dir.is_dir())
+    }
+
+    fn user_id() -> Option<u32> {
+        std::fs::metadata("/proc/self")
+            .map(|meta| meta.uid() / PER_USER_RANGE)
+            .ok()
+    }
+
+    fn load(user_id: u32, trust_user_certs: bool) -> super::Bundle {
+        let user_dir = PathBuf::from(format!("/data/misc/user/{user_id}"));
         let bundle = super::build_bundle(
-            system_dir,
+            system_dir(),
             &user_dir.join("cacerts-added"),
             &user_dir.join("cacerts-removed"),
             trust_user_certs,
@@ -78,29 +191,14 @@ mod android {
             trust_user_certs,
             "TLS: loaded Android trust store"
         );
-
-        if bundle.system + bundle.user == 0 {
-            warn!("TLS: no Android CA certificates found; HTTPS sync will fail");
-            return;
-        }
-
-        match write_bundle(user_id, &bundle.pem) {
-            Ok(path) => set_env("SSL_CERT_FILE", &path),
-            Err(e) => {
-                // TLS trusts nothing if the bundle is unreadable, so fall back
-                // to the system store alone to keep public CAs working.
-                warn!("TLS: cannot write CA bundle ({e}); using system CAs only");
-                set_cert_dir(system_dir);
-            }
-        }
+        bundle
     }
 
-    /// Writes the bundle into the app's private `no_backup` directory and
-    /// confirms it can be read back through the path the TLS clients will use.
+    /// Where the bundle lives: the app's private `no_backup` directory.
     ///
     /// `cache` is avoided because the system may clear it while the app runs,
     /// before the first sync reads the bundle.
-    fn write_bundle(user_id: u32, pem: &str) -> std::io::Result<PathBuf> {
+    fn bundle_path(user_id: u32) -> std::io::Result<PathBuf> {
         let cmdline = std::fs::read("/proc/self/cmdline")?;
         // The main process is named after the package; secondary processes
         // append `:name`.
@@ -115,33 +213,45 @@ mod android {
 
         let dir = PathBuf::from(format!("/data/user/{user_id}/{package}/no_backup"));
         std::fs::create_dir_all(&dir)?;
-        let path = dir.join("ca-bundle.pem");
-        let tmp = dir.join("ca-bundle.pem.tmp");
-        std::fs::write(&tmp, pem)?;
-        std::fs::rename(&tmp, &path)?;
-
-        if std::fs::read(&path)?.len() != pem.len() {
-            return Err(std::io::Error::other("CA bundle read back incomplete"));
-        }
-        Ok(path)
+        Ok(dir.join("ca-bundle.pem"))
     }
 
-    fn set_cert_dir(system_dir: Option<&Path>) {
+    fn set_cert_dir(system_dir: Option<&Path>) -> Mode {
         if let Some(dir) = system_dir {
             set_env("SSL_CERT_DIR", dir);
         }
+        Mode::SystemOnly
     }
 
     fn set_env(var: &str, value: &Path) {
         info!("TLS: {var}={}", value.display());
         // SAFETY: `set_var` is unsound if another thread reads or writes the
         // environment concurrently. The Flutter/Dart threads already running
-        // in this process do not touch it, and the first call to `configure`
-        // runs before any HTTPS request can read it.
+        // in this process do not touch it, and only the first call to
+        // `configure` gets here, before any HTTPS request can read it.
         unsafe {
             std::env::set_var(var, value);
         }
     }
+}
+
+/// Replaces `path` with `pem` through a rename, so a TLS client loading the
+/// bundle concurrently sees the old file or the new one, never half of one,
+/// and confirms it reads back whole.
+#[cfg(any(target_os = "android", test))]
+fn write_atomically(path: &std::path::Path, pem: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("pem.tmp");
+    let result = (|| {
+        std::fs::write(&tmp, pem)?;
+        if std::fs::read(&tmp)?.len() != pem.len() {
+            return Err(std::io::Error::other("CA bundle read back incomplete"));
+        }
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// A PEM bundle assembled from Android's certificate directories.
@@ -300,6 +410,28 @@ mod tests {
 
     const PEM_A: &str = "-----BEGIN CERTIFICATE-----\nQUFBQQ==\n-----END CERTIFICATE-----\nCertificate:\n    Data: ...\n";
     const PEM_B: &str = "-----BEGIN CERTIFICATE-----\nQkJCQg==\n-----END CERTIFICATE-----";
+
+    #[test]
+    fn rewriting_the_bundle_replaces_it_in_place() {
+        let tmp = TempDir::new("rewrite");
+        let path = tmp.0.join("ca-bundle.pem");
+
+        write_atomically(&path, PEM_A).unwrap();
+        write_atomically(&path, PEM_B).unwrap();
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), PEM_B);
+        assert!(!tmp.0.join("ca-bundle.pem.tmp").exists());
+    }
+
+    #[test]
+    fn configure_can_be_called_again() {
+        // Off Android trust is unmanaged; the point is that a second call
+        // (the settings toggle) is accepted rather than ignored or panicking.
+        assert!(configure(false));
+        assert!(configure(true));
+        ensure_init();
+        assert!(MODE.lock().unwrap().is_some());
+    }
 
     #[test]
     fn hash_file_names() {

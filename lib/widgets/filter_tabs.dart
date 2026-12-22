@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/theme/tokens.dart';
+import 'package:taskdroid/widgets/common/app_pressable.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 
 class FilterTabsRow extends StatelessWidget {
@@ -24,18 +25,21 @@ class FilterTabsRow extends StatelessWidget {
           return const SizedBox.shrink();
         }
 
+        // A horizontal ListView needs a bounded height and cannot size itself
+        // from its children, so the height is the tab's own anatomy: label
+        // padding, a label line (scaled with the text), and the indicator.
+        final labelLine = MediaQuery.textScalerOf(context).scale(AppSpace.xl);
+
         return SizedBox(
-          height: 56,
-          child: ListView.builder(
+          height: AppSpace.sm + labelLine + AppSpace.xs * 2,
+          child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.md,
-              vertical: AppSpace.sm,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
             itemCount: tabs.length + 1,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.xs),
             itemBuilder: (context, index) {
               if (index == tabs.length) {
-                return _AddTabChip(
+                return _AddTabButton(
                   key: const ValueKey('add-new-tab-chip'),
                   onNewTabCreated: (name) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -48,7 +52,7 @@ class FilterTabsRow extends StatelessWidget {
               final tab = tabs[index];
               final isActive = tab.id == currentTabId;
 
-              return _TabChip(
+              return _Tab(
                 key: ValueKey(tab.id),
                 tab: tab,
                 isActive: isActive,
@@ -63,8 +67,9 @@ class FilterTabsRow extends StatelessWidget {
   }
 }
 
-class _TabChip extends StatelessWidget {
-  const _TabChip({
+/// A text tab: the label over an indicator bar that is `primary` when active.
+class _Tab extends StatelessWidget {
+  const _Tab({
     super.key,
     required this.tab,
     required this.isActive,
@@ -81,50 +86,50 @@ class _TabChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final duration = AppMotion.of(context, AppMotion.fast);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          splashColor: colorScheme.primary.withValues(alpha: 0.2),
-          onTap: () => taskState.switchToTab(tab.id),
-          onLongPress: () => _showTabMenu(context),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.fastOutSlowIn,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.lg,
-              vertical: AppSpace.sm,
-            ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppRadius.card),
-              color: isActive
-                  ? colorScheme.primaryContainer
-                  : colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-              border: Border.all(
-                color: isActive
-                    ? Colors.transparent
-                    : colorScheme.outline.withValues(alpha: 0.2),
+    return AppPressable(
+      onTap: () => taskState.switchToTab(tab.id),
+      onLongPress: () => _showTabMenu(context),
+      child: IntrinsicWidth(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // A short gap under the label keeps the indicator visibly
+            // attached to its tab.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.md,
+                AppSpace.sm,
+                AppSpace.md,
+                AppSpace.xs,
+              ),
+              child: AnimatedDefaultTextStyle(
+                duration: duration,
+                curve: AppMotion.standard,
+                style: theme.textTheme.titleSmall!.copyWith(
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+                  color: isActive
+                      ? colorScheme.onSurface
+                      : colorScheme.onSurfaceVariant,
+                ),
+                child: Text(tab.name, maxLines: 1),
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  tab.name,
-                  style: TextStyle(
-                    fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
-                    color: isActive
-                        ? colorScheme.onPrimaryContainer
-                        : colorScheme.onSurfaceVariant,
-                  ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+              child: AnimatedContainer(
+                duration: duration,
+                curve: AppMotion.standard,
+                height: AppSpace.xs,
+                decoration: ShapeDecoration(
+                  shape: const StadiumBorder(),
+                  color: isActive ? colorScheme.primary : Colors.transparent,
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -133,52 +138,23 @@ class _TabChip extends StatelessWidget {
   Future<void> _showTabMenu(BuildContext context) async {
     final canDelete = taskState.filterTabs.length > 1;
 
-    final action = await showAppSheet<_TabMenuAction>(
+    final action = await showAppOptionSheet<_TabMenuAction>(
       context,
-      builder: (context) {
-        final theme = Theme.of(context);
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const AppSheetHeader(title: 'Tab Options'),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
-              leading: Icon(
-                Icons.edit_outlined,
-                color: theme.colorScheme.primary,
-              ),
-              title: const Text(
-                'Rename tab',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              onTap: () => Navigator.pop(context, _TabMenuAction.rename),
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-              ),
-              leading: Icon(
-                Icons.delete_outline,
-                color: canDelete ? theme.colorScheme.error : null,
-              ),
-              title: Text(
-                canDelete ? 'Delete tab' : 'Cannot delete last tab',
-                style: TextStyle(
-                  fontWeight: FontWeight.w500,
-                  color: canDelete ? theme.colorScheme.error : null,
-                ),
-              ),
-              onTap: canDelete
-                  ? () => Navigator.pop(context, _TabMenuAction.delete)
-                  : null,
-            ),
-            const SizedBox(height: AppSpace.lg),
-          ],
-        );
-      },
+      title: 'Tab Options',
+      options: [
+        const AppSheetOption(
+          value: _TabMenuAction.rename,
+          title: 'Rename tab',
+          icon: Icons.edit_outlined,
+        ),
+        AppSheetOption(
+          value: _TabMenuAction.delete,
+          title: canDelete ? 'Delete tab' : 'Cannot delete last tab',
+          icon: Icons.delete_outline,
+          destructive: canDelete,
+          enabled: canDelete,
+        ),
+      ],
     );
 
     if (!dialogContext.mounted || action == null) return;
@@ -194,9 +170,17 @@ class _TabChip extends StatelessWidget {
   }
 
   Future<void> _showRenameDialog(BuildContext context) async {
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (_) => _RenameTabDialog(initialName: tab.name),
+    final newName = await showAppSheet<String>(
+      context,
+      scrollControlled: true,
+      builder: (_) => AppTextInputSheet<String>(
+        title: 'Rename tab',
+        initialText: tab.name,
+        selectAll: true,
+        parse: nonBlankText,
+        hintText: 'Tab name',
+        textCapitalization: TextCapitalization.words,
+      ),
     );
 
     if (!context.mounted) return;
@@ -209,179 +193,39 @@ class _TabChip extends StatelessWidget {
 
 enum _TabMenuAction { rename, delete }
 
-class _RenameTabDialog extends StatefulWidget {
-  const _RenameTabDialog({required this.initialName});
-
-  final String initialName;
-
-  @override
-  State<_RenameTabDialog> createState() => _RenameTabDialogState();
-}
-
-class _RenameTabDialogState extends State<_RenameTabDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialName);
-    _controller.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: _controller.text.length,
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return AlertDialog(
-      title: const Text(
-        'Rename tab',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: const InputDecoration(
-          hintText: 'Tab name',
-          prefixIcon: Icon(Icons.edit_outlined),
-        ),
-        textCapitalization: TextCapitalization.words,
-        onSubmitted: (val) {
-          Navigator.pop(context, val.trim().isEmpty ? null : val.trim());
-        },
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final name = _controller.text.trim();
-            Navigator.pop(context, name.isEmpty ? null : name);
-          },
-          style: FilledButton.styleFrom(
-            backgroundColor: theme.colorScheme.primary,
-          ),
-          child: const Text('Save'),
-        ),
-      ],
-    );
-  }
-}
-
-class _AddTabChip extends StatelessWidget {
-  const _AddTabChip({super.key, required this.onNewTabCreated});
+class _AddTabButton extends StatelessWidget {
+  const _AddTabButton({super.key, required this.onNewTabCreated});
 
   final ValueChanged<String> onNewTabCreated;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-      child: ActionChip(
-        avatar: Icon(
-          Icons.add,
-          size: 18,
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-        label: const Text('New', style: TextStyle(fontWeight: FontWeight.w500)),
-        backgroundColor: Colors.transparent,
-        side: BorderSide(
-          color: theme.colorScheme.outline.withValues(alpha: 0.3),
-          style: BorderStyle.solid,
-        ),
-        shape: RoundedRectangleBorder(
-          // Same pill as the tabs; `RRect` clamps the radius to half the chip
-          // height, so this reads as a pill rather than a theme chip.
-          borderRadius: BorderRadius.circular(AppRadius.card),
-        ),
-        onPressed: () => _showAddDialog(context),
+    return IconButton(
+      icon: Icon(
+        Icons.add,
+        size: 20,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
+      tooltip: 'New tab',
+      onPressed: () => _showAddDialog(context),
     );
   }
 
   Future<void> _showAddDialog(BuildContext context) async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => const _AddTabDialog(),
+    final name = await showAppSheet<String>(
+      context,
+      scrollControlled: true,
+      builder: (_) => const AppTextInputSheet<String>(
+        title: 'New tab',
+        actionLabel: 'Create',
+        parse: nonBlankText,
+        hintText: 'e.g. Work, Errands',
+        textCapitalization: TextCapitalization.words,
+      ),
     );
 
     if (name != null && name.isNotEmpty) {
       onNewTabCreated(name);
     }
-  }
-}
-
-class _AddTabDialog extends StatefulWidget {
-  const _AddTabDialog();
-
-  @override
-  State<_AddTabDialog> createState() => _AddTabDialogState();
-}
-
-class _AddTabDialogState extends State<_AddTabDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return AlertDialog(
-      title: const Text(
-        'Create Filter Tab',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: const InputDecoration(
-          hintText: 'e.g. Work, Errands...',
-          prefixIcon: Icon(Icons.tab_unselected),
-        ),
-        textCapitalization: TextCapitalization.words,
-        onSubmitted: (val) {
-          Navigator.pop(context, val.trim().isEmpty ? null : val.trim());
-        },
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final value = _controller.text.trim();
-            Navigator.pop(context, value.isEmpty ? null : value);
-          },
-          style: FilledButton.styleFrom(
-            backgroundColor: theme.colorScheme.primary,
-          ),
-          child: const Text('Create'),
-        ),
-      ],
-    );
   }
 }

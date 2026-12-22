@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/models/profile.dart';
@@ -7,9 +8,8 @@ import 'package:taskdroid/services/calendar_service.dart';
 import 'package:taskdroid/services/profile_storage.dart';
 import 'package:taskdroid/services/task_context_service.dart';
 import 'package:taskdroid/services/task_filter_service.dart';
-import 'package:taskdroid/services/task_queue_service.dart';
+import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/services/task_repository.dart';
-import 'package:taskdroid/services/task_selection_service.dart';
 import 'package:taskdroid/services/task_tab_service.dart';
 import 'package:taskdroid/services/task_query_language.dart';
 import 'package:taskdroid/src/rust/api.dart';
@@ -22,8 +22,6 @@ class TaskState extends ChangeNotifier {
   final TaskFilterService _filterService = TaskFilterService();
   final TaskTabService _tabService = TaskTabService();
   final TaskContextService _ctxService = TaskContextService();
-  final TaskSelectionService _selectionService = TaskSelectionService();
-  final TaskQueueService _queueService = TaskQueueService();
   final CalendarService _calendarService = CalendarService();
 
   bool _isSyncing = false;
@@ -32,22 +30,21 @@ class TaskState extends ChangeNotifier {
   int? _calendarId;
   int? _calendarReminderMinutes;
   Timer? _debounceFilterTimer;
+  TaskQueueView _queueView = TaskQueueView.ready;
+  final Set<String> _selectedUuids = {};
 
   TaskManager? get taskManager => _repo.taskManager;
   List<TaskView> get pendingTasks => _repo.readyTasks;
   List<TaskView> get waitingTasks => _repo.waitingTasks;
   List<TaskView> get scheduledTasks => _repo.scheduledTasks;
   List<TaskView> get allTasks => _repo.allTasks;
-  TaskQueueView get queueView => _queueService.queueView;
-  List<TaskView> get currentViewTasks => _sourceTasksForCurrentView();
+  TaskQueueView get queueView => _queueView;
   bool get isLoading => _repo.isLoading;
   bool get isSyncing => _isSyncing;
   String? get error => _repo.error;
   String get searchQuery => _filterService.searchQuery;
   TaskQuery get parsedSearchQuery =>
       _filterService.parseQuery(effectiveSearchQuery);
-  Set<String> get selectedTags => includeTags;
-  Set<String> get selectedProjects => includeProjects;
   Set<String> get includeTags => _filterService.includeTags;
   Set<String> get excludeTags => _filterService.excludeTags;
   FilterMatchMode get tagMatchMode => _filterService.tagMatchMode;
@@ -56,13 +53,20 @@ class TaskState extends ChangeNotifier {
   FilterMatchMode get projectMatchMode => _filterService.projectMatchMode;
   List<FilterTab> get filterTabs => _tabService.filterTabs;
   String? get currentProfileId => _currentProfileId;
-  Set<String> get selectedTaskUuids => _selectionService.selectedUuids;
-  bool get isSelectionMode => _selectionService.isNotEmpty;
+  Set<String> get selectedTaskUuids => Set.unmodifiable(_selectedUuids);
+  bool get isSelectionMode => _selectedUuids.isNotEmpty;
 
   bool get usesExplicitStatusScope =>
       _filterService.parseQuery(effectiveSearchQuery).usesExplicitStatusScope;
-  List<TaskView> get displaySourceTasks =>
-      usesExplicitStatusScope ? _repo.allTasks : _sourceTasksForCurrentView();
+
+  /// Every task when the search names a status, otherwise the current queue.
+  List<TaskView> get displaySourceTasks => usesExplicitStatusScope
+      ? _repo.allTasks
+      : switch (_queueView) {
+          TaskQueueView.ready => _repo.readyTasks,
+          TaskQueueView.waiting => _repo.waitingTasks,
+          TaskQueueView.scheduled => _repo.scheduledTasks,
+        };
 
   FilterTab? get currentTab => _tabService.currentTab();
 
@@ -137,11 +141,8 @@ class TaskState extends ChangeNotifier {
   }
 
   List<TaskView> get filteredTasks => _filterService.getFilteredTasks(
-    allTasks: _repo.allTasks,
-    readyTasks: _repo.readyTasks,
-    waitingTasks: _repo.waitingTasks,
-    scheduledTasks: _repo.scheduledTasks,
-    queueView: _queueService.queueView,
+    source: displaySourceTasks,
+    queueView: _queueView,
     effectiveSearchQuery: effectiveSearchQuery,
   );
 
@@ -157,18 +158,11 @@ class TaskState extends ChangeNotifier {
       _filterService.matchesTaskFilters(task, DateTime.now().toUtc());
 
   void setQueueView(TaskQueueView view) {
-    if (_queueService.queueView == view) return;
-    _queueService.setQueueView(view);
+    if (_queueView == view) return;
+    _queueView = view;
     _filterService.invalidateCache();
     notifyListeners();
   }
-
-  List<TaskView> _sourceTasksForCurrentView() =>
-      _queueService.sourceTasksForView(
-        _repo.readyTasks,
-        _repo.waitingTasks,
-        _repo.scheduledTasks,
-      );
 
   TaskView? findTaskByUuid(String uuid) => _repo.findTaskByUuid(uuid);
 
@@ -201,8 +195,15 @@ class TaskState extends ChangeNotifier {
     return null;
   }
 
-  Future<String?> markTaskDone(String uuid) async {
-    final result = await _repo.markTaskDone(uuid);
+  /// Runs a single-task repository [mutation], then drops the task from the
+  /// calendar. A repository error is returned as is, and stops the calendar
+  /// delete and the reload; a calendar error stops the reload.
+  Future<String?> _mutateAndUncalendar(
+    Future<String?> Function(String uuid) mutation,
+    String uuid, {
+    bool refresh = false,
+  }) async {
+    final result = await mutation(uuid);
     if (result != null) return result;
     if (_isCalendarSyncEnabled) {
       try {
@@ -210,67 +211,28 @@ class TaskState extends ChangeNotifier {
       } catch (e) {
         return 'Calendar sync failed.';
       }
+    }
+    if (refresh) {
+      await refreshPendingTasks();
+      await refreshAutocompleteData();
     }
     return null;
   }
 
-  Future<String?> deleteTask(String uuid) async {
-    final result = await _repo.deleteTask(uuid);
-    if (result != null) return result;
-    if (_isCalendarSyncEnabled) {
-      try {
-        await _calendarService.deleteTask(uuid);
-      } catch (e) {
-        return 'Calendar sync failed.';
-      }
-    }
-    return null;
-  }
+  Future<String?> markTaskDone(String uuid) =>
+      _mutateAndUncalendar(_repo.markTaskDone, uuid);
 
-  Future<String?> deleteTaskSingle(String uuid) async {
-    final result = await _repo.deleteTaskSingle(uuid);
-    if (result != null) return result;
-    if (_isCalendarSyncEnabled) {
-      try {
-        await _calendarService.deleteTask(uuid);
-      } catch (e) {
-        return 'Calendar sync failed.';
-      }
-    }
-    await refreshPendingTasks();
-    await refreshAutocompleteData();
-    return null;
-  }
+  Future<String?> deleteTask(String uuid) =>
+      _mutateAndUncalendar(_repo.deleteTask, uuid);
 
-  Future<String?> deleteTaskSeries(String uuid) async {
-    final result = await _repo.deleteTaskSeries(uuid);
-    if (result != null) return result;
-    if (_isCalendarSyncEnabled) {
-      try {
-        await _calendarService.deleteTask(uuid);
-      } catch (e) {
-        return 'Calendar sync failed.';
-      }
-    }
-    await refreshPendingTasks();
-    await refreshAutocompleteData();
-    return null;
-  }
+  Future<String?> deleteTaskSingle(String uuid) =>
+      _mutateAndUncalendar(_repo.deleteTaskSingle, uuid, refresh: true);
 
-  Future<String?> markTaskDoneSingle(String uuid) async {
-    final result = await _repo.markTaskDoneSingle(uuid);
-    if (result != null) return result;
-    if (_isCalendarSyncEnabled) {
-      try {
-        await _calendarService.deleteTask(uuid);
-      } catch (e) {
-        return 'Calendar sync failed.';
-      }
-    }
-    await refreshPendingTasks();
-    await refreshAutocompleteData();
-    return null;
-  }
+  Future<String?> deleteTaskSeries(String uuid) =>
+      _mutateAndUncalendar(_repo.deleteTaskSeries, uuid, refresh: true);
+
+  Future<String?> markTaskDoneSingle(String uuid) =>
+      _mutateAndUncalendar(_repo.markTaskDoneSingle, uuid, refresh: true);
 
   Future<String?> updateTask(String uuid, UpdateTaskParams params) async {
     final result = await _repo.updateTask(uuid, params);
@@ -321,54 +283,31 @@ class TaskState extends ChangeNotifier {
   }
 
   void toggleTaskSelection(String uuid) {
-    _selectionService.toggle(uuid);
+    if (!_selectedUuids.remove(uuid)) _selectedUuids.add(uuid);
     notifyListeners();
   }
 
   void clearSelection() {
-    _selectionService.clear();
+    _selectedUuids.clear();
     notifyListeners();
   }
 
-  Future<String?> bulkMarkDone() async {
-    final ids = _selectionService.selectedUuids
+  Future<String?> bulkMarkDone() => _bulkAction(_repo.bulkMarkDone);
+
+  Future<String?> bulkDelete() => _bulkAction(_repo.bulkDelete);
+
+  /// Applies [action] to the selected tasks, skipping recurring templates.
+  Future<String?> _bulkAction(
+    Future<String?> Function(List<String> uuids) action,
+  ) async {
+    final ids = _selectedUuids
         .where(
           (uuid) => _repo.findTaskByUuid(uuid)?.isRecurringTemplate != true,
         )
         .toList();
     if (ids.isEmpty) return null;
 
-    final result = await _repo.bulkMarkDone(ids);
-    if (result != null) return result;
-
-    if (_isCalendarSyncEnabled) {
-      final calendarErrors = <String>[];
-      for (final id in ids) {
-        try {
-          await _calendarService.deleteTask(id);
-        } catch (e) {
-          calendarErrors.add(id);
-        }
-      }
-      if (calendarErrors.isNotEmpty) {
-        return 'Calendar sync failed for ${calendarErrors.length} task(s).';
-      }
-    }
-    clearSelection();
-    await refreshPendingTasks();
-    await refreshAutocompleteData();
-    return null;
-  }
-
-  Future<String?> bulkDelete() async {
-    final ids = _selectionService.selectedUuids
-        .where(
-          (uuid) => _repo.findTaskByUuid(uuid)?.isRecurringTemplate != true,
-        )
-        .toList();
-    if (ids.isEmpty) return null;
-
-    final result = await _repo.bulkDelete(ids);
+    final result = await action(ids);
     if (result != null) return result;
 
     if (_isCalendarSyncEnabled) {
@@ -409,63 +348,50 @@ class TaskState extends ChangeNotifier {
     unawaited(refreshPendingTasks());
   }
 
-  void toggleTag(String tag) {
-    _filterService.toggleTag(tag);
+  /// Applies [change] to the tag/project filters, then saves the tab,
+  /// schedules a reload and notifies.
+  void _updateFilters(void Function() change) {
+    change();
     _tabService.scheduleSave(_currentProfileId, _filterService);
     _scheduleQueryRefresh();
     notifyListeners();
   }
 
-  void toggleProject(String project) {
-    _filterService.toggleProject(project);
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+  void toggleTag(String tag) =>
+      _updateFilters(() => _filterService.toggleTag(tag));
 
-  void toggleExcludedTag(String tag) {
-    _filterService.toggleExcludedTag(tag);
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+  void toggleProject(String project) =>
+      _updateFilters(() => _filterService.toggleProject(project));
 
-  void toggleExcludedProject(String project) {
-    _filterService.toggleExcludedProject(project);
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+  void toggleExcludedTag(String tag) =>
+      _updateFilters(() => _filterService.toggleExcludedTag(tag));
+
+  void toggleExcludedProject(String project) =>
+      _updateFilters(() => _filterService.toggleExcludedProject(project));
 
   void setTagFilters({
     required Set<String> include,
     required Set<String> exclude,
     required FilterMatchMode mode,
-  }) {
-    _filterService.setTagFilters(
+  }) => _updateFilters(
+    () => _filterService.setTagFilters(
       include: include,
       exclude: exclude,
       mode: mode,
-    );
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+    ),
+  );
 
   void setProjectFilters({
     required Set<String> include,
     required Set<String> exclude,
     required FilterMatchMode mode,
-  }) {
-    _filterService.setProjectFilters(
+  }) => _updateFilters(
+    () => _filterService.setProjectFilters(
       include: include,
       exclude: exclude,
       mode: mode,
-    );
-    _tabService.scheduleSave(_currentProfileId, _filterService);
-    _scheduleQueryRefresh();
-    notifyListeners();
-  }
+    ),
+  );
 
   void clearFilters() {
     _filterService.clearFilters();
@@ -548,10 +474,6 @@ class TaskState extends ChangeNotifier {
     unawaited(refreshPendingTasks());
   }
 
-  void clearActiveContext() {
-    setActiveContext(null);
-  }
-
   Future<void> updateContext(
     String id,
     String name,
@@ -577,18 +499,10 @@ class TaskState extends ChangeNotifier {
     return 'Task (${uuid.substring(0, 8)})';
   }
 
-  Future<int> getTotalTaskCount() async {
-    return await _repo.getTotalTaskCount(effectiveSearchQuery);
-  }
-
-  void clearProfile() {
-    _repo.clearProfile();
-    _filterService.clearFilters();
-    _tabService.clear();
-    _queueService.setQueueView(TaskQueueView.ready);
-    _currentProfileId = null;
-    _ctxService.clear();
-    notifyListeners();
+  Future<int> getTotalTaskCount({bool unfiltered = false}) async {
+    return await _repo.getTotalTaskCount(
+      unfiltered ? '' : effectiveSearchQuery,
+    );
   }
 
   @override

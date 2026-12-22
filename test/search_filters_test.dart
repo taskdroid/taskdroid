@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/providers/app_state.dart';
 import 'package:taskdroid/services/task_query_language.dart';
-import 'package:taskdroid/views/home.dart';
+import 'package:taskdroid/widgets/task_search_row.dart';
 
 import 'test_theme.dart';
 
@@ -92,5 +92,33 @@ void main() {
       '+home project:work',
     );
     expect(find.text('Search syntax'), findsNothing);
+  });
+
+  testWidgets('a long query stays vertically centred in the search capsule', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final appState = AppState();
+
+    await tester.pumpWidget(_host(appState: appState, onSearchChanged: (_) {}));
+    await tester.pumpAndSettle();
+
+    // Long enough to overflow the capsule so the field scrolls to the caret.
+    await tester.enterText(
+      find.byType(TextField),
+      'project:upgradetest and +work report review water plants bff '
+      'description.contains:something-long',
+    );
+    await tester.pumpAndSettle();
+
+    final capsule = tester.getRect(find.byType(TextField));
+    final text = tester.getRect(find.byType(EditableText));
+    expect(capsule.height, 44);
+    // The text line must fit inside the capsule and sit on its centre line.
+    // Before the fix the theme's 16 px vertical padding pushed it 9 px off
+    // centre; allow 2 px for font metrics.
+    expect(text.top, greaterThanOrEqualTo(capsule.top));
+    expect(text.bottom, lessThanOrEqualTo(capsule.bottom));
+    expect((text.center.dy - capsule.center.dy).abs(), lessThanOrEqualTo(2));
   });
 }
