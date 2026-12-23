@@ -208,9 +208,8 @@ class TaskState extends ChangeNotifier {
 
   void unpinTask(String uuid) => _repo.unpinTask(uuid);
 
-  /// Every pending task that matches the current search and filters.
-  Future<List<TaskView>> loadOpenTasks() =>
-      _repo.loadOpenTasks(effectiveSearchQuery);
+  /// Every pending task, whatever the current search, filters and context.
+  Future<List<TaskView>> loadOpenTasks() => _repo.loadOpenTasks();
 
   Future<String?> createTask(CreateTaskParams params) async {
     final result = await _repo.createTask(params);

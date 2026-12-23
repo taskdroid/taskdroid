@@ -16,7 +16,7 @@ class _StubRepository extends TaskRepository {
   final List<TaskView> candidates;
 
   @override
-  Future<List<TaskView>> loadOpenTasks(String query) async => candidates;
+  Future<List<TaskView>> loadOpenTasks() async => candidates;
 }
 
 TaskView _task(String uuid, String description, {String? project}) =>
@@ -71,5 +71,28 @@ void main() {
 
     expect(picked, 'uuid-a');
     expect(find.text('Select Dependency'), findsNothing);
+  });
+
+  testWidgets('the dependency picker says when tasks cannot be loaded', (
+    tester,
+  ) async {
+    final state = TaskState(
+      repository: TaskRepository(
+        listTasks: (_) async => throw Exception('database is locked'),
+      ),
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider<TaskState>.value(
+        value: state,
+        child: MaterialApp(
+          theme: testTheme(),
+          home: const Scaffold(body: TaskSelector(excludedUuids: [])),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not load your tasks'), findsOneWidget);
+    expect(find.text('No matching tasks found'), findsNothing);
   });
 }

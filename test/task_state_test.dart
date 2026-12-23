@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/services/task_repository.dart';
@@ -121,6 +122,33 @@ void main() {
         expect(state.isLoading, isFalse);
       },
     );
+  });
+
+  test('loadOpenTasks ignores the current search', () async {
+    SharedPreferences.setMockInitialValues({});
+    final filters = <TaskFilter>[];
+    final state = TaskState(
+      repository: TaskRepository(
+        listQueues: (_, _) async => QueuePages(
+          ready: pageOf(const []),
+          waiting: pageOf(const []),
+          scheduled: pageOf(const []),
+        ),
+        listTasks: (filter) async {
+          filters.add(filter);
+          return pageOf([_task()]);
+        },
+      ),
+    );
+    state.setSearchQuery('milk');
+    expect(state.effectiveSearchQuery, isNotEmpty);
+    filters.clear();
+
+    final tasks = await state.loadOpenTasks();
+
+    expect(tasks, hasLength(1));
+    expect(filters.single.searchTerm, isNull);
+    expect(filters.single.status, TaskStatus.pending);
   });
 
   group('mutations without a profile', () {

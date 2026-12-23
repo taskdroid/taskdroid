@@ -19,7 +19,7 @@ import 'package:taskdroid/widgets/common/app_section_card.dart';
 import 'package:taskdroid/widgets/common/app_section_header.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 import 'package:taskdroid/widgets/common/app_value_row.dart';
-import 'package:taskdroid/src/rust/api.dart' show configureTls;
+import 'package:taskdroid/src/rust/api.dart' show TaskView, configureTls;
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -670,12 +670,32 @@ class _SettingsPageState extends State<SettingsPage> {
     }
 
     if (effectiveProfile == null) return;
-    final allTasksToSync = await taskState.loadOpenTasks();
+    if (!context.mounted) return;
+    await _mirrorOpenTasks(context, effectiveProfile);
+  }
+
+  /// Makes the calendar match the open tasks. Returns false, leaving the
+  /// calendar as it is, when the tasks cannot be read.
+  Future<bool> _mirrorOpenTasks(BuildContext context, Profile profile) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final List<TaskView> tasks;
+    try {
+      tasks = await context.read<TaskState>().loadOpenTasks();
+    } catch (e) {
+      debugPrint('Failed to load tasks for the calendar: $e');
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Could not read your tasks. Calendar not updated.'),
+        ),
+      );
+      return false;
+    }
     await CalendarService().batchSync(
-      allTasksToSync,
-      calendarId: effectiveProfile.calendarId,
-      reminderMinutes: effectiveProfile.calendarReminderMinutes,
+      tasks,
+      calendarId: profile.calendarId,
+      reminderMinutes: profile.calendarReminderMinutes,
     );
+    return true;
   }
 
   Future<void> _handleCalendarToggle(BuildContext context, bool enabled) async {
@@ -706,12 +726,8 @@ class _SettingsPageState extends State<SettingsPage> {
         taskState.refreshCalendarConfig(currentP);
         await taskState.refreshPendingTasks();
 
-        final allTasksToSync = await taskState.loadOpenTasks();
-        await calendarService.batchSync(
-          allTasksToSync,
-          calendarId: currentP.calendarId,
-          reminderMinutes: currentP.calendarReminderMinutes,
-        );
+        if (!context.mounted) return;
+        if (!await _mirrorOpenTasks(context, currentP)) return;
       }
 
       if (!context.mounted) return;

@@ -63,6 +63,11 @@ class _TaskSelectorState extends State<TaskSelector> {
                   child: FutureBuilder<List<TaskView>>(
                     future: _candidates,
                     builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const Center(
+                          child: Text('Could not load your tasks'),
+                        );
+                      }
                       final candidates = snapshot.data;
                       if (candidates == null) {
                         return const Center(child: CircularProgressIndicator());

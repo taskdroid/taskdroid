@@ -94,7 +94,6 @@ class TaskRepository {
   /// the last refresh.
   TaskView? findTaskByUuid(String uuid) => _taskByUuid[uuid];
 
-
   /// The tags and projects of every task, whatever the current filter.
   Set<String> get allTags => _allTags;
   Set<String> get allProjects => _allProjects;
@@ -310,24 +309,20 @@ class TaskRepository {
     }
   }
 
-  /// Every pending task that matches [query], without a limit, for the
-  /// features that need them all at once.
-  Future<List<TaskView>> loadOpenTasks(String query) async {
-    if (_taskManager == null && _listTasksOverride == null) return const [];
-    try {
-      final result = await _listTasks(
-        // The largest limit that also fits a 32-bit device.
-        _filter(
-          query,
-          status: TaskStatus.pending,
-          limit: BigInt.from(0x7fffffff),
-        ),
-      );
-      return result.tasks;
-    } catch (e) {
-      debugPrint('loadOpenTasks error: $e');
-      return const [];
+  /// Every pending task, whatever the current search, for the features that
+  /// need them all at once.
+  ///
+  /// Throws when they cannot be read. Calendar sync removes the events of
+  /// tasks it is not given, so a failure must not look like an empty list.
+  Future<List<TaskView>> loadOpenTasks() async {
+    if (_taskManager == null && _listTasksOverride == null) {
+      throw StateError('No profile loaded');
     }
+    final result = await _listTasks(
+      // The largest limit that also fits a 32-bit device.
+      _filter('', status: TaskStatus.pending, limit: BigInt.from(0x7fffffff)),
+    );
+    return result.tasks;
   }
 
   Future<QueuePages> _listQueues(String? searchTerm, QueueLimits limits) {

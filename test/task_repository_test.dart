@@ -244,6 +244,14 @@ void main() {
     });
   });
 
+  test('loadOpenTasks throws rather than report no tasks', () async {
+    final failing = TaskRepository(
+      listTasks: (_) async => throw Exception('database is locked'),
+    );
+    await expectLater(failing.loadOpenTasks(), throwsException);
+    await expectLater(TaskRepository().loadOpenTasks(), throwsStateError);
+  });
+
   test('mutations report a missing profile', () async {
     final repository = TaskRepository();
     const params = UpdateTaskParams(
