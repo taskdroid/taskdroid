@@ -263,20 +263,23 @@ impl TaskDb {
             .map_err(|e| TaskError::storage(format!("Failed to count undo points: {e}")))
     }
 
-    pub async fn undo(&mut self) -> Result<bool> {
+    /// Reverts the changes since the last undo point. Returns the UUIDs of the
+    /// tasks they touched, or `None` when there was nothing to undo.
+    pub async fn undo(&mut self) -> Result<Option<Vec<String>>> {
         let replica = self.replica_mut()?;
         let undo_ops = replica
             .get_undo_operations()
             .await
             .map_err(|e| TaskError::storage(format!("Failed to get undo operations: {e}")))?;
         if undo_ops.is_empty() {
-            return Ok(false);
+            return Ok(None);
         }
+        let touched: BTreeSet<Uuid> = undo_ops.iter().filter_map(Operation::get_uuid).collect();
         replica
             .commit_reversed_operations(undo_ops)
             .await
             .map_err(|e| TaskError::storage(format!("Failed to apply undo operations: {e}")))?;
-        Ok(true)
+        Ok(Some(touched.iter().map(Uuid::to_string).collect()))
     }
 
     pub async fn add_task(&mut self, params: CreateTaskParams) -> Result<String> {
@@ -1964,6 +1967,30 @@ mod tests {
 
         assert_eq!(labels.tags, ["home", "next"]);
         assert_eq!(labels.projects, ["work"]);
+    }
+
+    #[tokio::test]
+    async fn undo_names_the_tasks_it_touched() {
+        let mut replica = Replica::new(Storage::in_memory());
+        for name in ["a", "b", "c"] {
+            add_raw_task(&mut replica, name, &[]).await;
+        }
+        let uuids = replica.all_task_uuids().await.unwrap();
+        let mut db = TaskDb::new();
+        db.replica = Some(replica);
+        let mut done: Vec<_> = uuids[..2].iter().map(Uuid::to_string).collect();
+        done.sort();
+        db.complete_tasks(done.clone()).await.unwrap();
+
+        assert_eq!(db.undo().await.unwrap(), Some(done));
+    }
+
+    #[tokio::test]
+    async fn undo_with_no_changes_is_none() {
+        let mut db = TaskDb::new();
+        db.replica = Some(Replica::new(Storage::in_memory()));
+
+        assert_eq!(db.undo().await.unwrap(), None);
     }
 
     #[tokio::test]

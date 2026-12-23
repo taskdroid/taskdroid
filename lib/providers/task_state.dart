@@ -316,10 +316,36 @@ class TaskState extends ChangeNotifier {
 
   Future<String?> undo() async {
     final result = await _repo.undo();
-    if (result != null) return result;
+    if (result.error != null) return result.error;
     await refreshPendingTasks();
     await refreshAutocompleteData();
+    if (_isCalendarSyncEnabled) {
+      try {
+        await _updateCalendar(result.uuids);
+      } catch (e) {
+        return 'Calendar sync failed.';
+      }
+    }
     return null;
+  }
+
+  /// Makes the calendar events of the tasks [uuids] match their current state.
+  Future<void> _updateCalendar(List<String> uuids) async {
+    final tasks = {
+      for (final task in await _repo.readTasks(uuids)) task.uuid: task,
+    };
+    for (final uuid in uuids) {
+      final task = tasks[uuid];
+      if (task != null && task.status == TaskStatus.pending) {
+        await _calendarService.syncTask(
+          task,
+          calendarId: _calendarId,
+          reminderMinutes: _calendarReminderMinutes,
+        );
+      } else {
+        await _calendarService.deleteTask(uuid);
+      }
+    }
   }
 
   void toggleTaskSelection(String uuid) {

@@ -559,7 +559,9 @@ impl TaskManager {
         map_error(self.inner.count_undo_points().await)
     }
 
-    pub async fn undo(&self) -> Result<bool> {
+    /// Reverts the last change. Returns the UUIDs of the tasks it touched, or
+    /// null when there was nothing to undo.
+    pub async fn undo(&self) -> Result<Option<Vec<String>>> {
         map_error(self.inner.undo().await)
     }
 

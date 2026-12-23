@@ -195,7 +195,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<TaskLabels> crateApiTaskManagerTaskLabels({required TaskManager that});
 
-  Future<bool> crateApiTaskManagerUndo({required TaskManager that});
+  Future<List<String>?> crateApiTaskManagerUndo({required TaskManager that});
 
   Future<void> crateApiTaskManagerUpdateTask({
     required TaskManager that,
@@ -1126,7 +1126,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<bool> crateApiTaskManagerUndo({required TaskManager that}) {
+  Future<List<String>?> crateApiTaskManagerUndo({required TaskManager that}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1143,7 +1143,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_bool,
+          decodeSuccessData: sse_decode_opt_list_String,
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiTaskManagerUndoConstMeta,
@@ -1498,6 +1498,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt? dco_decode_opt_box_autoadd_usize(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_usize(raw);
+  }
+
+  @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_String(raw);
   }
 
   @protected
@@ -1982,6 +1988,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_usize(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_String(deserializer));
     } else {
       return null;
     }
@@ -2503,6 +2520,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_list_String(
+    List<String>? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_String(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_queue_limits(QueueLimits self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(self.ready, serializer);
@@ -2798,7 +2828,9 @@ class TaskManagerImpl extends RustOpaque implements TaskManager {
   Future<TaskLabels> taskLabels() =>
       RustLib.instance.api.crateApiTaskManagerTaskLabels(that: this);
 
-  Future<bool> undo() =>
+  /// Reverts the last change. Returns the UUIDs of the tasks it touched, or
+  /// null when there was nothing to undo.
+  Future<List<String>?> undo() =>
       RustLib.instance.api.crateApiTaskManagerUndo(that: this);
 
   Future<void> updateTask({

@@ -89,7 +89,9 @@ abstract class TaskManager implements RustOpaqueInterface {
   /// The tags and projects of every task, for suggestions and pickers.
   Future<TaskLabels> taskLabels();
 
-  Future<bool> undo();
+  /// Reverts the last change. Returns the UUIDs of the tasks it touched, or
+  /// null when there was nothing to undo.
+  Future<List<String>?> undo();
 
   Future<void> updateTask({
     required String uuidStr,

@@ -362,6 +362,10 @@ class TaskRepository {
     }
   }
 
+  /// The current state of the tasks [uuids], straight from the database.
+  /// Leaves out the ones that do not exist, and throws on a failed read.
+  Future<List<TaskView>> readTasks(List<String> uuids) => _getTasks(uuids);
+
   Future<List<TaskView>> _getTasks(List<String> uuids) async {
     final override = _getTasksOverride;
     if (override != null) return override(uuids);
@@ -476,14 +480,17 @@ class TaskRepository {
   Future<String?> updateTask(String uuid, UpdateTaskParams params) =>
       _withManager((m) => m.updateTask(uuidStr: uuid, params: params));
 
-  Future<String?> undo() async {
-    if (_taskManager == null) return 'No profile loaded';
+  /// Reverts the last change. [uuids] are the tasks it touched.
+  Future<({String? error, List<String> uuids})> undo() async {
+    if (_taskManager == null) {
+      return (error: 'No profile loaded', uuids: const <String>[]);
+    }
     try {
-      final success = await _taskManager!.undo();
-      if (success) return null;
-      return 'Nothing to undo';
+      final uuids = await _taskManager!.undo();
+      if (uuids != null) return (error: null, uuids: uuids);
+      return (error: 'Nothing to undo', uuids: const <String>[]);
     } catch (e) {
-      return 'Undo failed';
+      return (error: 'Undo failed', uuids: const <String>[]);
     }
   }
 

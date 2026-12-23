@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taskdroid/models/profile.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/services/task_repository.dart';
@@ -31,6 +33,24 @@ class _DelayedTaskSource {
       ),
     );
   }
+}
+
+/// Undoes a change to [touched], after which only [remaining] exist.
+class _UndoRepository extends TaskRepository {
+  _UndoRepository(this.touched, this.remaining);
+
+  final List<String> touched;
+
+  /// Null when the tasks cannot be read.
+  final List<TaskView>? remaining;
+
+  @override
+  Future<({String? error, List<String> uuids})> undo() async =>
+      (error: null, uuids: touched);
+
+  @override
+  Future<List<TaskView>> readTasks(List<String> uuids) async =>
+      remaining ?? (throw Exception('no'));
 }
 
 void main() {
@@ -164,6 +184,57 @@ void main() {
     expect(tasks, hasLength(1));
     expect(filters.single.searchTerm, isNull);
     expect(filters.single.status, TaskStatus.pending);
+  });
+
+  group('undo with calendar sync on', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+
+    Future<(String?, List<String>)> undo(_UndoRepository repository) async {
+      const channel = MethodChannel('org.taskdroid/calendar');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add('${call.method} ${(call.arguments as Map)['uuid']}');
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final state = TaskState(repository: repository)
+        ..refreshCalendarConfig(
+          Profile(
+            id: 'p',
+            name: 'P',
+            uuid: '',
+            secret: '',
+            serverUrl: '',
+            calendarSync: true,
+          ),
+        );
+      return (await state.undo(), calls);
+    }
+
+    test('updates the events of the tasks it touched', () async {
+      final due = DateTime.utc(2030).toIso8601String();
+      final (error, calls) = await undo(
+        _UndoRepository(
+          ['back', 'gone', 'done'],
+          [
+            makeTask(uuid: 'back', due: due),
+            makeTask(uuid: 'done', due: due, status: TaskStatus.completed),
+          ],
+        ),
+      );
+
+      expect(error, isNull);
+      expect(calls, ['saveTask back', 'deleteTask gone', 'deleteTask done']);
+    });
+
+    test('keeps the events when the tasks cannot be read', () async {
+      final (error, calls) = await undo(_UndoRepository(['back'], null));
+
+      expect(error, 'Calendar sync failed.');
+      expect(calls, isEmpty);
+    });
   });
 
   group('mutations without a profile', () {

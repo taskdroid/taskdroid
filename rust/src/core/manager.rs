@@ -123,7 +123,7 @@ impl TaskManager {
         self.db.lock().await.count_undo_points().await
     }
 
-    pub async fn undo(&self) -> Result<bool> {
+    pub async fn undo(&self) -> Result<Option<Vec<String>>> {
         let _t = CommandTimer::start("undo");
         self.db.lock().await.undo().await
     }
