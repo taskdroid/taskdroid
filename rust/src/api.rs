@@ -283,12 +283,49 @@ impl From<TaskView> for TaskSnapshot {
     }
 }
 
+/// Where a pending task sits; every pending task is in exactly one queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskQueue {
+    Ready,
+    Waiting,
+    Scheduled,
+}
+
+impl From<TaskQueue> for core::TaskQueue {
+    fn from(value: TaskQueue) -> Self {
+        match value {
+            TaskQueue::Ready => Self::Ready,
+            TaskQueue::Waiting => Self::Waiting,
+            TaskQueue::Scheduled => Self::Scheduled,
+        }
+    }
+}
+
+/// How many tasks to return from each queue.
+#[derive(Debug, Clone, Copy)]
+pub struct QueueLimits {
+    pub ready: usize,
+    pub waiting: usize,
+    pub scheduled: usize,
+}
+
+/// The most urgent tasks of each queue. `total_count` is the size of the
+/// whole queue.
+#[derive(Debug, Clone)]
+pub struct QueuePages {
+    pub ready: TaskListResult,
+    pub waiting: TaskListResult,
+    pub scheduled: TaskListResult,
+}
+
 #[derive(Debug, Clone)]
 pub struct TaskFilter {
     pub status: Option<TaskStatus>,
     pub project: Option<String>,
     pub tags: Vec<String>,
     pub search_term: Option<String>,
+    /// Only pending tasks in this queue.
+    pub queue: Option<TaskQueue>,
     pub offset: usize,
     pub limit: usize,
 }
@@ -472,8 +509,35 @@ impl TaskManager {
             offset: filter.offset,
             limit: filter.limit,
         };
+        let queue = filter.queue.map(Into::into);
         let core_filter: core::TaskFilter = filter.into();
-        map_error(self.inner.list_tasks(core_filter, pagination).await).map(Into::into)
+        map_error(self.inner.list_tasks(core_filter, queue, pagination).await).map(Into::into)
+    }
+
+    /// The first tasks of every queue in one read, so switching between
+    /// queues needs no reload. Further pages come from [`Self::list_tasks`].
+    pub async fn list_queues(
+        &self,
+        search_term: Option<String>,
+        limits: QueueLimits,
+    ) -> Result<QueuePages> {
+        let filter = core::TaskFilter {
+            status: None,
+            project: None,
+            tags: Vec::new(),
+            search_term,
+        };
+        let limits = core::QueueLimits {
+            ready: limits.ready,
+            waiting: limits.waiting,
+            scheduled: limits.scheduled,
+        };
+        let pages = map_error(self.inner.query_queues(filter, limits).await)?;
+        Ok(QueuePages {
+            ready: pages.ready.into(),
+            waiting: pages.waiting.into(),
+            scheduled: pages.scheduled.into(),
+        })
     }
 
     pub async fn get_task(&self, uuid_str: String) -> Result<TaskView> {

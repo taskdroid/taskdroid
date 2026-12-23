@@ -292,6 +292,48 @@ void main() {
     }
   });
 
+  testWidgets('asks for more only when a row near the end is built', (
+    tester,
+  ) async {
+    var calls = 0;
+    Future<void> pump({required bool hasMore}) => tester.pumpWidget(
+      MaterialApp(
+        theme: testTheme(),
+        home: MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AppState>(create: (_) => AppState()),
+            ChangeNotifierProvider<TaskState>(create: (_) => TaskState()),
+          ],
+          child: Scaffold(
+            body: TaskListView(
+              tasks: [
+                for (var i = 0; i < 100; i++)
+                  _task(uuid: 'uuid-$i', description: 'T$i'),
+              ],
+              onRefresh: () async {},
+              hasMore: hasMore,
+              onLoadMore: () => calls++,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await pump(hasMore: true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(calls, 0);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pump();
+    expect(calls, greaterThan(0));
+
+    calls = 0;
+    await pump(hasMore: false);
+    await tester.pump(const Duration(seconds: 1));
+    expect(calls, 0);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
   testWidgets('scrolling back to the top does not replay row entrances', (
     tester,
   ) async {

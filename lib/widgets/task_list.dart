@@ -16,10 +16,23 @@ import 'package:taskdroid/widgets/common/priority_dot.dart';
 import 'package:taskdroid/widgets/task_action_snackbar.dart';
 
 class TaskListView extends StatefulWidget {
-  const TaskListView({super.key, required this.tasks, required this.onRefresh});
+  const TaskListView({
+    super.key,
+    required this.tasks,
+    required this.onRefresh,
+    this.hasMore = false,
+    this.onLoadMore,
+  });
 
   final List<TaskView> tasks;
   final Future<void> Function() onRefresh;
+
+  /// Whether [onLoadMore] can add tasks to the end of [tasks].
+  final bool hasMore;
+
+  /// Called when a row near the end is built. May be called again before the
+  /// new tasks arrive.
+  final VoidCallback? onLoadMore;
 
   @override
   State<TaskListView> createState() => _TaskListViewState();
@@ -30,6 +43,22 @@ class _TaskListViewState extends State<TaskListView> {
   /// scrolled out of its cache, so without this, scrolling back to the top
   /// rebuilds the first rows and replays their fade.
   final _shown = <String>{};
+
+  /// How close to the end a built row has to be to load more: a few screens,
+  /// so the next page is usually there before the user is.
+  static const _loadMoreDistance = 30;
+
+  bool _loadMoreScheduled = false;
+
+  /// Asks for more tasks once this frame is built.
+  void _scheduleLoadMore() {
+    if (_loadMoreScheduled) return;
+    _loadMoreScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadMoreScheduled = false;
+      if (mounted && widget.hasMore) widget.onLoadMore?.call();
+    });
+  }
 
   /// Row index by uuid, for [SliverChildBuilderDelegate.findChildIndexCallback].
   late Map<String, int> _indexOf = _indexTasks();
@@ -56,17 +85,23 @@ class _TaskListViewState extends State<TaskListView> {
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
-                (context, index) => Padding(
-                  key: ValueKey(tasks[index].uuid),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AppSpace.sm / 2,
-                  ),
-                  child: FadeSlideIn(
-                    index: index,
-                    animate: _shown.add(tasks[index].uuid),
-                    child: TaskListItem(task: tasks[index]),
-                  ),
-                ),
+                (context, index) {
+                  if (widget.hasMore &&
+                      index >= tasks.length - _loadMoreDistance) {
+                    _scheduleLoadMore();
+                  }
+                  return Padding(
+                    key: ValueKey(tasks[index].uuid),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpace.sm / 2,
+                    ),
+                    child: FadeSlideIn(
+                      index: index,
+                      animate: _shown.add(tasks[index].uuid),
+                      child: TaskListItem(task: tasks[index]),
+                    ),
+                  );
+                },
                 childCount: tasks.length,
                 // Keeps a row's state when rows above it are removed, so
                 // the rows below do not replay their entrance.
@@ -75,6 +110,13 @@ class _TaskListViewState extends State<TaskListView> {
               ),
             ),
           ),
+          if (widget.hasMore)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.only(top: AppSpace.lg),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            ),
           const SliverToBoxAdapter(child: SizedBox(height: 120)),
         ],
       ),

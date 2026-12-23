@@ -670,11 +670,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
 
     if (effectiveProfile == null) return;
-    final allTasksToSync = [
-      ...taskState.pendingTasks,
-      ...taskState.waitingTasks,
-      ...taskState.scheduledTasks,
-    ];
+    final allTasksToSync = await taskState.loadOpenTasks();
     await CalendarService().batchSync(
       allTasksToSync,
       calendarId: effectiveProfile.calendarId,
@@ -710,11 +706,7 @@ class _SettingsPageState extends State<SettingsPage> {
         taskState.refreshCalendarConfig(currentP);
         await taskState.refreshPendingTasks();
 
-        final allTasksToSync = [
-          ...taskState.pendingTasks,
-          ...taskState.waitingTasks,
-          ...taskState.scheduledTasks,
-        ];
+        final allTasksToSync = await taskState.loadOpenTasks();
         await calendarService.batchSync(
           allTasksToSync,
           calendarId: currentP.calendarId,

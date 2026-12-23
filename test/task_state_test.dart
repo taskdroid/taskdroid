@@ -11,19 +11,23 @@ import 'test_task.dart';
 TaskView _task({String description = 'task'}) =>
     makeTask(description: description);
 
-/// Task source whose `listTasks` answers only when the test says so.
+/// Task source whose `listQueues` answers only when the test says so.
 class _DelayedTaskSource {
-  final List<Completer<TaskListResult>> _pending = [];
+  final List<Completer<QueuePages>> _pending = [];
 
-  Future<TaskListResult> list(TaskFilter filter) {
-    final completer = Completer<TaskListResult>();
+  Future<QueuePages> list(String? searchTerm, QueueLimits limits) {
+    final completer = Completer<QueuePages>();
     _pending.add(completer);
     return completer.future;
   }
 
   void complete(int index, List<TaskView> tasks) {
     _pending[index].complete(
-      TaskListResult(tasks: tasks, totalCount: BigInt.from(tasks.length)),
+      QueuePages(
+        ready: pageOf(tasks),
+        waiting: pageOf(const []),
+        scheduled: pageOf(const []),
+      ),
     );
   }
 }
@@ -33,7 +37,7 @@ void main() {
     test('refreshPendingTasks notifies while the load is running', () async {
       final source = _DelayedTaskSource();
       final state = TaskState(
-        repository: TaskRepository(listTasks: source.list),
+        repository: TaskRepository(listQueues: source.list),
       );
       final loadingAtNotify = <bool>[];
       state.addListener(() => loadingAtNotify.add(state.isLoading));
@@ -53,7 +57,7 @@ void main() {
     test('switching pills repartitions without reloading', () async {
       final source = _DelayedTaskSource();
       final state = TaskState(
-        repository: TaskRepository(listTasks: source.list),
+        repository: TaskRepository(listQueues: source.list),
       );
       final loading = state.refreshPendingTasks();
       source.complete(0, [_task()]);
@@ -67,12 +71,31 @@ void main() {
       expect(state.allTasks, hasLength(1));
     });
 
+    test('loads on while the filters hide every loaded task', () async {
+      final store = FakeTaskStore([
+        // The query for +work also finds these; the client-side filter does
+        // not.
+        for (var i = 0; i < 120; i++) makeTask(uuid: 'h$i', tags: ['homework']),
+        makeTask(uuid: 'match', tags: ['work']),
+      ]);
+      final state = TaskState(repository: store.repository);
+      await state.refreshPendingTasks();
+      expect(state.resultCount, 121);
+      state.toggleTag('work');
+      await state.refreshPendingTasks();
+
+      expect(state.filteredTasks.single.uuid, 'match');
+      expect(state.resultCount, 1);
+      expect(state.hasMoreTasks, isFalse);
+      state.dispose();
+    });
+
     test(
       'switching tabs applies the new tab before the reload finishes',
       () async {
         final source = _DelayedTaskSource();
         final state = TaskState(
-          repository: TaskRepository(listTasks: source.list),
+          repository: TaskRepository(listQueues: source.list),
         );
         await state.addFilterTab('All');
         await state.addFilterTab('Second');

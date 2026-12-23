@@ -16,7 +16,7 @@ class _StubRepository extends TaskRepository {
   final List<TaskView> candidates;
 
   @override
-  List<TaskView> get dependencyCandidates => candidates;
+  Future<List<TaskView>> loadOpenTasks(String query) async => candidates;
 }
 
 TaskView _task(String uuid, String description, {String? project}) =>

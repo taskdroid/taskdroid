@@ -1,24 +1,55 @@
 import 'package:flutter/foundation.dart';
+import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/models/task_virtual_flags.dart';
+import 'package:taskdroid/services/task_query_language.dart';
 import 'package:taskdroid/src/rust/api.dart';
 
+/// The most urgent [tasks] of a list that has [total] in all.
+class TaskPage {
+  const TaskPage(this.tasks, this.total);
+
+  TaskPage.of(TaskListResult result)
+    : this(result.tasks, result.totalCount.toInt());
+
+  static const empty = TaskPage([], 0);
+
+  final List<TaskView> tasks;
+  final int total;
+
+  bool get hasMore => tasks.length < total;
+}
+
 class TaskRepository {
-  /// Test seam: [listTasks] and [getTasks] stand in for a real Rust
-  /// [TaskManager], so a test can answer when it wants to.
+  /// How many tasks a list loads at a time.
+  static const pageSize = 100;
+
+  /// Test seam: the callbacks stand in for a real Rust [TaskManager], so a
+  /// test can answer when it wants to.
   TaskRepository({
+    Future<QueuePages> Function(String? searchTerm, QueueLimits limits)?
+    listQueues,
     Future<TaskListResult> Function(TaskFilter filter)? listTasks,
     Future<List<TaskView>> Function(List<String> uuids)? getTasks,
-  }) : _listTasksOverride = listTasks,
+  }) : _listQueuesOverride = listQueues,
+       _listTasksOverride = listTasks,
        _getTasksOverride = getTasks;
 
+  final Future<QueuePages> Function(String? searchTerm, QueueLimits limits)?
+  _listQueuesOverride;
   final Future<TaskListResult> Function(TaskFilter filter)? _listTasksOverride;
   final Future<List<TaskView>> Function(List<String> uuids)? _getTasksOverride;
 
   TaskManager? _taskManager;
-  List<TaskView> _allTasks = [];
-  List<TaskView> _readyTasks = [];
-  List<TaskView> _waitingTasks = [];
-  List<TaskView> _scheduledTasks = [];
+  Map<TaskQueueView, TaskPage> _queuePages = const {};
+
+  /// The one list of a search that names a status, which spans all queues.
+  /// Null while the queues are loaded instead.
+  TaskPage? _statusPage;
+
+  /// The search the loaded pages belong to.
+  String? _loadedQuery;
+  bool _isLoadingMore = false;
+
   Set<String> _allTags = {};
   Set<String> _allProjects = {};
 
@@ -40,25 +71,29 @@ class TaskRepository {
 
   // --- getters
   TaskManager? get taskManager => _taskManager;
-  List<TaskView> get readyTasks => _readyTasks;
-  List<TaskView> get waitingTasks => _waitingTasks;
-  List<TaskView> get scheduledTasks => _scheduledTasks;
+  List<TaskView> get readyTasks => queuePage(TaskQueueView.ready).tasks;
+  List<TaskView> get waitingTasks => queuePage(TaskQueueView.waiting).tasks;
+  List<TaskView> get scheduledTasks => queuePage(TaskQueueView.scheduled).tasks;
   bool get isLoading => _isLoading;
   String? get error => _error;
   String? get currentProfileId => _currentProfileId;
   int get recurrenceLimit => _recurrenceLimit;
 
-  List<TaskView> get allTasks => _allTasks;
+  TaskPage queuePage(TaskQueueView view) => _queuePages[view] ?? TaskPage.empty;
+
+  /// What the list shows for [view]. After a search that names a status that
+  /// is one list, whatever the view.
+  TaskPage pageFor(TaskQueueView view) => _statusPage ?? queuePage(view);
+
+  /// Every task loaded so far.
+  List<TaskView> get allTasks =>
+      _statusPage?.tasks ??
+      [for (final page in _queuePages.values) ...page.tasks];
 
   /// Finds a listed task, or one that is pinned, selected or fetched since
   /// the last refresh.
   TaskView? findTaskByUuid(String uuid) => _taskByUuid[uuid];
 
-  List<TaskView> get dependencyCandidates => [
-    ..._readyTasks,
-    ..._waitingTasks,
-    ..._scheduledTasks,
-  ];
 
   /// The tags and projects of every task, whatever the current filter.
   Set<String> get allTags => _allTags;
@@ -79,6 +114,7 @@ class TaskRepository {
     _isLoading = true;
     _error = null;
     _currentProfileId = profileId;
+    _loadedQuery = null;
 
     try {
       _taskManager = TaskManager();
@@ -100,7 +136,8 @@ class TaskRepository {
 
   // --- task fetch/refresh
 
-  /// Loads tasks for [effectiveSearchQuery].
+  /// Loads the first tasks for [effectiveSearchQuery], or as many as were
+  /// already loaded for it, so an edit does not shorten a scrolled list.
   ///
   /// If a load is already running the newest query wins: it is queued and the
   /// running load applies it once it finishes. Every caller's future completes
@@ -112,7 +149,9 @@ class TaskRepository {
     String effectiveSearchQuery, {
     Set<String> keep = const {},
   }) {
-    if (_taskManager == null && _listTasksOverride == null) {
+    if (_taskManager == null &&
+        _listQueuesOverride == null &&
+        _listTasksOverride == null) {
       return Future<void>.value();
     }
 
@@ -136,47 +175,45 @@ class TaskRepository {
     _error = null;
 
     try {
-      final filter = TaskFilter(
-        status: null,
-        project: null,
-        tags: [],
-        searchTerm: effectiveSearchQuery.isEmpty ? null : effectiveSearchQuery,
-        offset: BigInt.from(0),
-        limit: BigInt.from(5000),
-      );
+      final sameQuery = _loadedQuery == effectiveSearchQuery;
+      BigInt limitFor(TaskPage? page) =>
+          BigInt.from(_wholePages(sameQuery ? page?.tasks.length ?? 0 : 0));
 
-      final result = await _listTasks(filter);
-      final byUuid = {for (final task in result.tasks) task.uuid: task};
+      TaskPage? statusPage;
+      var queuePages = const <TaskQueueView, TaskPage>{};
+      if (parseTaskQuery(effectiveSearchQuery).usesExplicitStatusScope) {
+        statusPage = TaskPage.of(
+          await _listTasks(
+            _filter(effectiveSearchQuery, limit: limitFor(_statusPage)),
+          ),
+        );
+      } else {
+        final pages = await _listQueues(
+          _searchTerm(effectiveSearchQuery),
+          QueueLimits(
+            ready: limitFor(_queuePages[TaskQueueView.ready]),
+            waiting: limitFor(_queuePages[TaskQueueView.waiting]),
+            scheduled: limitFor(_queuePages[TaskQueueView.scheduled]),
+          ),
+        );
+        queuePages = {
+          TaskQueueView.ready: TaskPage.of(pages.ready),
+          TaskQueueView.waiting: TaskPage.of(pages.waiting),
+          TaskQueueView.scheduled: TaskPage.of(pages.scheduled),
+        };
+      }
+      final byUuid = {
+        for (final page in [?statusPage, ...queuePages.values])
+          for (final task in page.tasks) task.uuid: task,
+      };
       await _addMissing(byUuid, {..._pinned.keys, ...keep});
       // A newer query arrived while this one was loading, so its result is
       // stale and is dropped; the queued reload below applies the newest one.
       if (_needsRefreshAfterCurrentLoad) return;
-      final now = DateTime.now().toUtc();
-      final ready = <TaskView>[];
-      final waiting = <TaskView>[];
-      final scheduled = <TaskView>[];
-      _allTasks = result.tasks;
+      _statusPage = statusPage;
+      _queuePages = queuePages;
       _taskByUuid = byUuid;
-
-      for (final task in result.tasks) {
-        if (task.status == TaskStatus.pending) {
-          if (task.isWaitingAt(now)) {
-            waiting.add(task);
-          } else if (task.isScheduledForFuture(now)) {
-            scheduled.add(task);
-          } else {
-            ready.add(task);
-          }
-        }
-      }
-
-      ready.sort((a, b) => b.urgency.compareTo(a.urgency));
-      waiting.sort((a, b) => b.urgency.compareTo(a.urgency));
-      scheduled.sort((a, b) => b.urgency.compareTo(a.urgency));
-
-      _readyTasks = ready;
-      _waitingTasks = waiting;
-      _scheduledTasks = scheduled;
+      _loadedQuery = effectiveSearchQuery;
       _error = null;
     } catch (e) {
       _error = 'Failed to sync with local database.';
@@ -192,6 +229,111 @@ class TaskRepository {
         await refreshPendingTasks(query, keep: _queuedKeep);
       }
     }
+  }
+
+  /// [count] rounded up to whole pages, at least one.
+  int _wholePages(int count) =>
+      count <= pageSize ? pageSize : (count / pageSize).ceil() * pageSize;
+
+  String? _searchTerm(String query) => query.isEmpty ? null : query;
+
+  TaskFilter _filter(
+    String query, {
+    TaskStatus? status,
+    TaskQueue? queue,
+    int offset = 0,
+    required BigInt limit,
+  }) => TaskFilter(
+    status: status,
+    tags: const [],
+    searchTerm: _searchTerm(query),
+    queue: queue,
+    offset: BigInt.from(offset),
+    limit: limit,
+  );
+
+  /// Loads the next tasks of [view]. Returns whether the list grew; false
+  /// when there is nothing more, or a load is already running.
+  Future<bool> loadMore(TaskQueueView view) async {
+    final query = _loadedQuery;
+    final page = pageFor(view);
+    if (query == null || _isLoading || _isLoadingMore || !page.hasMore) {
+      return false;
+    }
+    _isLoadingMore = true;
+    final isStatusPage = _statusPage != null;
+    final queue = isStatusPage
+        ? null
+        : switch (view) {
+            TaskQueueView.ready => TaskQueue.ready,
+            TaskQueueView.waiting => TaskQueue.waiting,
+            TaskQueueView.scheduled => TaskQueue.scheduled,
+          };
+
+    try {
+      final loaded = page.tasks.length;
+      var next = await _listTasks(
+        _filter(
+          query,
+          queue: queue,
+          offset: loaded,
+          limit: BigInt.from(pageSize),
+        ),
+      );
+      var tasks = [...page.tasks, ...next.tasks];
+      // The list changed since the last page (a task stopped waiting, say),
+      // so this offset may skip or repeat tasks. Load it again from the top.
+      if (next.totalCount.toInt() != page.total) {
+        next = await _listTasks(
+          _filter(query, queue: queue, limit: BigInt.from(loaded + pageSize)),
+        );
+        tasks = next.tasks;
+      }
+      // A refresh started or finished meanwhile; its result wins.
+      if (_isLoading || !identical(pageFor(view), page)) return false;
+
+      final grown = TaskPage(tasks, next.totalCount.toInt());
+      if (isStatusPage) {
+        _statusPage = grown;
+      } else {
+        _queuePages = {..._queuePages, view: grown};
+      }
+      for (final task in tasks) {
+        _taskByUuid[task.uuid] = task;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('loadMore error: $e');
+      return false;
+    } finally {
+      _isLoadingMore = false;
+    }
+  }
+
+  /// Every pending task that matches [query], without a limit, for the
+  /// features that need them all at once.
+  Future<List<TaskView>> loadOpenTasks(String query) async {
+    if (_taskManager == null && _listTasksOverride == null) return const [];
+    try {
+      final result = await _listTasks(
+        // The largest limit that also fits a 32-bit device.
+        _filter(
+          query,
+          status: TaskStatus.pending,
+          limit: BigInt.from(0x7fffffff),
+        ),
+      );
+      return result.tasks;
+    } catch (e) {
+      debugPrint('loadOpenTasks error: $e');
+      return const [];
+    }
+  }
+
+  Future<QueuePages> _listQueues(String? searchTerm, QueueLimits limits) {
+    final override = _listQueuesOverride;
+    if (override != null) return override(searchTerm, limits);
+    return _taskManager!.listQueues(searchTerm: searchTerm, limits: limits);
   }
 
   Future<TaskListResult> _listTasks(TaskFilter filter) {
@@ -283,18 +425,13 @@ class TaskRepository {
     if (_taskManager == null) return 0;
 
     try {
-      final filter = TaskFilter(
-        status: null,
-        project: null,
-        tags: [],
-        searchTerm: effectiveSearchQuery.isEmpty ? null : effectiveSearchQuery,
-        offset: BigInt.from(0),
-        limit: BigInt.from(1),
+      final result = await _taskManager!.listTasks(
+        filter: _filter(effectiveSearchQuery, limit: BigInt.one),
       );
-      final result = await _taskManager!.listTasks(filter: filter);
       return result.totalCount.toInt();
     } catch (_) {
-      return _readyTasks.length + _waitingTasks.length;
+      return queuePage(TaskQueueView.ready).total +
+          queuePage(TaskQueueView.waiting).total;
     }
   }
 

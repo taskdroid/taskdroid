@@ -7,8 +7,8 @@
 
 use super::tls;
 use super::{
-    ConfigIssue, CreateTaskParams, Pagination, Query, QueryResult, Result, TaskDb, TaskError,
-    TaskFilter, TaskLabels, TaskSnapshot, Taskrc, UpdateTaskParams,
+    ConfigIssue, CreateTaskParams, Pagination, Query, QueryResult, QueueLimits, QueuePages, Result,
+    TaskDb, TaskError, TaskFilter, TaskLabels, TaskQueue, TaskSnapshot, Taskrc, UpdateTaskParams,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -81,14 +81,26 @@ impl TaskManager {
     pub async fn list_tasks(
         &self,
         filter: TaskFilter,
+        queue: Option<TaskQueue>,
         pagination: Pagination,
     ) -> Result<QueryResult> {
-        self.query_tasks(Query::from_filter(
-            filter,
-            pagination.offset,
-            pagination.limit,
-        ))
-        .await
+        let query = Query::from_filter(filter, pagination.offset, pagination.limit);
+        match queue {
+            Some(queue) => {
+                let _t = CommandTimer::start("query_queue");
+                self.db.lock().await.query_queue(query, queue).await
+            }
+            None => self.query_tasks(query).await,
+        }
+    }
+
+    pub async fn query_queues(
+        &self,
+        filter: TaskFilter,
+        limits: QueueLimits,
+    ) -> Result<QueuePages> {
+        let _t = CommandTimer::start("query_queues");
+        self.db.lock().await.query_queues(filter, limits).await
     }
 
     pub async fn get_task(&self, uuid_str: String) -> Result<TaskSnapshot> {

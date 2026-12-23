@@ -96,5 +96,8 @@ pub use models::{
     CreateTaskParams, TaskAnnotation, TaskComputed, TaskCore, TaskSnapshot, TaskStatus, UdaPair,
     UpdateTaskParams,
 };
-pub use query::{Pagination, Query, QueryResult, SortField, SortSpec, TaskFilter, TaskLabels};
+pub use query::{
+    Pagination, Query, QueryResult, QueueLimits, QueuePages, SortField, SortSpec, TaskFilter,
+    TaskLabels, TaskQueue,
+};
 pub use replica::{Replica, Storage};

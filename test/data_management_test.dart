@@ -5,19 +5,13 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskdroid/providers/profile_state.dart';
 import 'package:taskdroid/providers/task_state.dart';
-import 'package:taskdroid/services/task_repository.dart';
-import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/views/data_management.dart';
 
+import 'test_task.dart';
 import 'test_theme.dart';
 
 Future<void> _pumpPage(WidgetTester tester) async {
-  final taskState = TaskState(
-    repository: TaskRepository(
-      listTasks: (_) async =>
-          TaskListResult(tasks: const [], totalCount: BigInt.zero),
-    ),
-  );
+  final taskState = TaskState(repository: FakeTaskStore(const []).repository);
   await tester.pumpWidget(
     MultiProvider(
       providers: [

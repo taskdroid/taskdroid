@@ -59,14 +59,22 @@ class TaskState extends ChangeNotifier {
   bool get usesExplicitStatusScope =>
       _filterService.parseQuery(effectiveSearchQuery).usesExplicitStatusScope;
 
-  /// Every task when the search names a status, otherwise the current queue.
-  List<TaskView> get displaySourceTasks => usesExplicitStatusScope
-      ? _repo.allTasks
-      : switch (_queueView) {
-          TaskQueueView.ready => _repo.readyTasks,
-          TaskQueueView.waiting => _repo.waitingTasks,
-          TaskQueueView.scheduled => _repo.scheduledTasks,
-        };
+  /// The loaded tasks of the current queue, or of the whole search when it
+  /// names a status.
+  List<TaskView> get displaySourceTasks => _repo.pageFor(_queueView).tasks;
+
+  /// How many tasks [view] has, loaded or not.
+  int queueCount(TaskQueueView view) => _repo.queuePage(view).total;
+
+  bool get hasMoreTasks => _repo.pageFor(_queueView).hasMore;
+
+  /// How many tasks the current list has, loaded or not. The client-side
+  /// tag and project filters are stricter than the query, so until
+  /// everything is loaded this can be slightly high.
+  int get resultCount {
+    final page = _repo.pageFor(_queueView);
+    return page.total - (page.tasks.length - filteredTasks.length);
+  }
 
   FilterTab? get currentTab => _tabService.currentTab();
 
@@ -140,7 +148,25 @@ class TaskState extends ChangeNotifier {
     if (_repo.isLoading) notifyListeners();
     await refresh;
     _filterService.invalidateCache();
+    await _loadUntilVisible();
     notifyListeners();
+  }
+
+  /// Loads the next tasks of the current list, for when it nears its end.
+  Future<void> loadMoreTasks() async {
+    if (!await _repo.loadMore(_queueView)) return;
+    _filterService.invalidateCache();
+    await _loadUntilVisible();
+    notifyListeners();
+  }
+
+  /// Loads on while the client-side filters hide every loaded task, so the
+  /// list does not claim there are no matches when a later page has some.
+  Future<void> _loadUntilVisible() async {
+    while (hasMoreTasks && filteredTasks.isEmpty) {
+      if (!await _repo.loadMore(_queueView)) return;
+      _filterService.invalidateCache();
+    }
   }
 
   List<TaskView> get filteredTasks => _filterService.getFilteredTasks(
@@ -165,6 +191,7 @@ class TaskState extends ChangeNotifier {
     _queueView = view;
     _filterService.invalidateCache();
     notifyListeners();
+    if (hasMoreTasks && filteredTasks.isEmpty) unawaited(loadMoreTasks());
   }
 
   TaskView? findTaskByUuid(String uuid) => _repo.findTaskByUuid(uuid);
@@ -181,7 +208,9 @@ class TaskState extends ChangeNotifier {
 
   void unpinTask(String uuid) => _repo.unpinTask(uuid);
 
-  List<TaskView> get dependencyCandidates => _repo.dependencyCandidates;
+  /// Every pending task that matches the current search and filters.
+  Future<List<TaskView>> loadOpenTasks() =>
+      _repo.loadOpenTasks(effectiveSearchQuery);
 
   Future<String?> createTask(CreateTaskParams params) async {
     final result = await _repo.createTask(params);

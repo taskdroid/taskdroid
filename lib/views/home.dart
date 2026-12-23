@@ -200,7 +200,7 @@ class _HomePageState extends State<HomePage>
         const FilterTabsRow(),
         if (usesExplicitStatusScope)
           BroadResultsBar(
-            resultCount: taskState.filteredTasks.length,
+            resultCount: taskState.resultCount,
             isSearchVisible: _isSearchVisible,
             hasActiveFilters: hasActiveFilters,
             onToggleSearch: toggleSearch,
@@ -208,9 +208,9 @@ class _HomePageState extends State<HomePage>
         else
           QueueViewRow(
             selected: taskState.queueView,
-            readyCount: taskState.pendingTasks.length,
-            waitingCount: taskState.waitingTasks.length,
-            scheduledCount: taskState.scheduledTasks.length,
+            readyCount: taskState.queueCount(TaskQueueView.ready),
+            waitingCount: taskState.queueCount(TaskQueueView.waiting),
+            scheduledCount: taskState.queueCount(TaskQueueView.scheduled),
             onSelected: taskState.setQueueView,
             isSearchVisible: _isSearchVisible,
             onToggleSearch: toggleSearch,
@@ -456,6 +456,11 @@ class _HomePageState extends State<HomePage>
       );
     }
 
+    // Everything loaded so far is filtered out, but more is on its way.
+    if (filteredTasks.isEmpty && taskState.hasMoreTasks) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
     if (filteredTasks.isEmpty) {
       return EmptyView(
         icon: Icons.search_off,
@@ -471,6 +476,8 @@ class _HomePageState extends State<HomePage>
     return TaskListView(
       tasks: filteredTasks,
       onRefresh: taskState.refreshPendingTasks,
+      hasMore: taskState.hasMoreTasks,
+      onLoadMore: taskState.loadMoreTasks,
     );
   }
 

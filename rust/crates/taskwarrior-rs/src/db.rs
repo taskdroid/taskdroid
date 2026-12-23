@@ -8,13 +8,17 @@
 use crate::config::Taskrc;
 use crate::error::{Result, TaskError};
 use crate::models::{CreateTaskParams, TaskSnapshot, TaskStatus, UpdateTaskParams};
-use crate::query::{Query, QueryResult, SortField, TaskFilter, TaskLabels};
-use crate::query_language::CompiledQuery;
+use crate::query::{
+    Query, QueryResult, QueueLimits, QueuePages, SortField, SortSpec, TaskFilter, TaskLabels,
+    TaskQueue,
+};
+use crate::query_language::{CompiledQuery, is_waiting_at};
 use crate::replica::{Replica, Storage};
 use crate::tw_json;
 use crate::utils::{
-    calculate_urgency_with_inheritance, is_virtual_tag_name, parse_date_opt_str_strict,
-    parse_date_opt_strict, parse_iso8601, task_snapshot_from_task_with_urgency,
+    calculate_urgency_with_inheritance, is_virtual_tag_name, map_tc_to_status, parse_date_opt,
+    parse_date_opt_str_strict, parse_date_opt_strict, parse_iso8601,
+    task_snapshot_from_task_with_urgency,
 };
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -118,31 +122,61 @@ impl TaskDb {
     }
 
     pub async fn query_tasks(&mut self, query: Query) -> Result<QueryResult> {
+        self.run_query(query, None).await
+    }
+
+    /// Like [`Self::query_tasks`], but only for the pending tasks in `queue`.
+    pub async fn query_queue(&mut self, query: Query, queue: TaskQueue) -> Result<QueryResult> {
+        self.run_query(query, Some(queue)).await
+    }
+
+    async fn run_query(&mut self, query: Query, queue: Option<TaskQueue>) -> Result<QueryResult> {
         let started_at = std::time::Instant::now();
         let tasks = self.load_maintained_tasks().await?;
         let now = Utc::now();
         let mut ranked = self.matching_tasks(&tasks, &query.filter, now);
+        if let Some(queue) = queue {
+            ranked.retain(|ranked| queue_of(ranked.task, now) == Some(queue));
+        }
         sort_ranked(&mut ranked, query.sort.field, query.sort.descending);
 
-        let total = ranked.len();
-        let tasks = snapshot_page(&ranked, query.pagination.offset, query.pagination.limit);
-        let next_offset = if query.pagination.offset + tasks.len() < total {
-            Some(query.pagination.offset + tasks.len())
-        } else {
-            None
-        };
+        let result = ranked_page(&ranked, query.pagination.offset, query.pagination.limit);
 
         debug!(
             command = "query_tasks",
-            total,
+            total = result.total,
             elapsed_ms = started_at.elapsed().as_millis(),
             "completed task query"
         );
 
-        Ok(QueryResult {
-            tasks,
-            total,
-            next_offset,
+        Ok(result)
+    }
+
+    /// The most urgent pending tasks of every queue, from one read.
+    pub async fn query_queues(
+        &mut self,
+        filter: TaskFilter,
+        limits: QueueLimits,
+    ) -> Result<QueuePages> {
+        let tasks = self.load_maintained_tasks().await?;
+        let now = Utc::now();
+        let mut ranked = self.matching_tasks(&tasks, &filter, now);
+        let sort = SortSpec::default();
+        sort_ranked(&mut ranked, sort.field, sort.descending);
+
+        let (mut ready, mut waiting, mut scheduled) = (Vec::new(), Vec::new(), Vec::new());
+        for ranked in ranked {
+            match queue_of(ranked.task, now) {
+                Some(TaskQueue::Ready) => ready.push(ranked),
+                Some(TaskQueue::Waiting) => waiting.push(ranked),
+                Some(TaskQueue::Scheduled) => scheduled.push(ranked),
+                None => {}
+            }
+        }
+        Ok(QueuePages {
+            ready: ranked_page(&ready, 0, limits.ready),
+            waiting: ranked_page(&waiting, 0, limits.waiting),
+            scheduled: ranked_page(&scheduled, 0, limits.scheduled),
         })
     }
 
@@ -1613,7 +1647,7 @@ fn matches_filter(
     config: &Taskrc,
 ) -> bool {
     if let Some(status) = filter.status {
-        if crate::utils::map_tc_to_status(task.get_status()) != status {
+        if map_tc_to_status(task.get_status()) != status {
             return false;
         }
     }
@@ -1635,15 +1669,39 @@ fn matches_filter(
     true
 }
 
-/// Builds the snapshots for one page. They copy every field of a task, so
-/// only the tasks being returned get one.
-fn snapshot_page(ranked: &[RankedTask], offset: usize, limit: usize) -> Vec<TaskSnapshot> {
-    ranked
+fn queue_of(task: &taskchampion::Task, now: DateTime<Utc>) -> Option<TaskQueue> {
+    if map_tc_to_status(task.get_status()) != TaskStatus::Pending {
+        return None;
+    }
+    let scheduled = task
+        .get_value("scheduled")
+        .or_else(|| task.get_value("sched"))
+        .and_then(parse_date_opt);
+    Some(if is_waiting_at(task, now) {
+        TaskQueue::Waiting
+    } else if scheduled.is_some_and(|date| date > now) {
+        TaskQueue::Scheduled
+    } else {
+        TaskQueue::Ready
+    })
+}
+
+/// Cuts one page out of the sorted matches. A snapshot copies every field of
+/// a task, so only the tasks on the page get one.
+fn ranked_page(ranked: &[RankedTask], offset: usize, limit: usize) -> QueryResult {
+    let total = ranked.len();
+    let tasks: Vec<_> = ranked
         .iter()
         .skip(offset)
         .take(limit)
         .map(|ranked| task_snapshot_from_task_with_urgency(ranked.task, ranked.urgency))
-        .collect()
+        .collect();
+    let end = offset + tasks.len();
+    QueryResult {
+        tasks,
+        total,
+        next_offset: (end < total).then_some(end),
+    }
 }
 
 fn sort_ranked(tasks: &mut [RankedTask], field: SortField, descending: bool) {
@@ -1927,6 +1985,49 @@ mod tests {
 
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].core.uuid, uuid);
+    }
+
+    #[tokio::test]
+    async fn queues_split_pending_tasks_and_count_them_all() {
+        let mut replica = Replica::new(Storage::in_memory());
+        let soon = (Utc::now() + Duration::days(2)).timestamp().to_string();
+        let past = (Utc::now() - Duration::days(2)).timestamp().to_string();
+        for name in ["r1", "r2", "r3"] {
+            add_raw_task(&mut replica, name, &[("scheduled", &past)]).await;
+        }
+        add_raw_task(&mut replica, "s", &[("scheduled", &soon)]).await;
+        // Waiting wins over scheduled.
+        add_raw_task(&mut replica, "w", &[("wait", &soon), ("scheduled", &soon)]).await;
+        let mut db = TaskDb::new();
+        db.replica = Some(replica);
+
+        let limits = QueueLimits {
+            ready: 2,
+            waiting: 2,
+            scheduled: 2,
+        };
+        let pages = db.query_queues(pending_filter(), limits).await.unwrap();
+
+        assert_eq!((pages.ready.tasks.len(), pages.ready.total), (2, 3));
+        assert_eq!(pages.ready.next_offset, Some(2));
+        assert_eq!(pages.waiting.tasks[0].core.description, "w");
+        assert_eq!(pages.waiting.total, 1);
+        assert_eq!(pages.scheduled.tasks[0].core.description, "s");
+        assert_eq!(pages.scheduled.next_offset, None);
+
+        // The next page picks up exactly where the first one ended.
+        let query = Query::from_filter(pending_filter(), 2, 2);
+        let next = db.query_queue(query, TaskQueue::Ready).await.unwrap();
+        assert_eq!((next.tasks.len(), next.total), (1, 3));
+        let mut names: Vec<_> = pages
+            .ready
+            .tasks
+            .iter()
+            .chain(&next.tasks)
+            .map(|task| task.core.description.as_str())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["r1", "r2", "r3"]);
     }
 
     #[tokio::test]

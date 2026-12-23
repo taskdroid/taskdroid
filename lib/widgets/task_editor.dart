@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -92,6 +94,15 @@ class TaskEditor extends StatefulWidget {
 }
 
 class _TaskEditorState extends State<TaskEditor> {
+  /// Tasks kept loaded so the dependency rows can show their descriptions.
+  final _pinned = <String>[];
+  late final TaskState _taskState = context.read<TaskState>();
+
+  void _pin(String uuid) {
+    _pinned.add(uuid);
+    unawaited(_taskState.pinTask(uuid));
+  }
+
   late final TextEditingController _descriptionController;
   late final TextEditingController _durationController;
   late final TextEditingController _recurrenceController;
@@ -114,6 +125,7 @@ class _TaskEditorState extends State<TaskEditor> {
     super.initState();
 
     final t = widget.originalTask;
+    if (t != null && t.depends.isNotEmpty) _pin(t.uuid);
 
     _descriptionController = TextEditingController(text: t?.description ?? '');
     _selectedPriority = t?.priority ?? 'X';
@@ -175,6 +187,9 @@ class _TaskEditorState extends State<TaskEditor> {
     _descriptionController.dispose();
     _durationController.dispose();
     _recurrenceController.dispose();
+    for (final uuid in _pinned) {
+      _taskState.unpinTask(uuid);
+    }
     super.dispose();
   }
 
@@ -227,6 +242,7 @@ class _TaskEditorState extends State<TaskEditor> {
     );
 
     if (selectedUuid != null && mounted) {
+      _pin(selectedUuid);
       setState(() => _currentDependencies.add(selectedUuid));
     }
   }

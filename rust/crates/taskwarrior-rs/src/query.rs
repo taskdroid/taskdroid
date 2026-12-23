@@ -9,6 +9,33 @@ pub struct TaskFilter {
     pub search_term: Option<String>,
 }
 
+/// where a pending task sits; every pending task is in exactly one queue
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskQueue {
+    /// its `wait` date is still ahead, even if it is also scheduled
+    Waiting,
+    /// its `scheduled` date is still ahead
+    Scheduled,
+    /// everything else, blocked tasks included (unlike `+READY`)
+    Ready,
+}
+
+/// how many tasks to return from each queue
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueLimits {
+    pub ready: usize,
+    pub waiting: usize,
+    pub scheduled: usize,
+}
+
+/// the first tasks of each queue, with each queue's full size as `total`
+#[derive(Debug, Clone)]
+pub struct QueuePages {
+    pub ready: QueryResult,
+    pub waiting: QueryResult,
+    pub scheduled: QueryResult,
+}
+
 /// the distinct tags and projects in use, each sorted
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskLabels {

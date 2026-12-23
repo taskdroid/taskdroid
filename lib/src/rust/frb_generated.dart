@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1181843471;
+  int get rustContentHash => -805993743;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -145,6 +145,12 @@ abstract class RustLibApi extends BaseApi {
   Future<BigInt> crateApiTaskManagerImportTasks({
     required TaskManager that,
     required String jsonData,
+  });
+
+  Future<QueuePages> crateApiTaskManagerListQueues({
+    required TaskManager that,
+    String? searchTerm,
+    required QueueLimits limits,
   });
 
   Future<TaskListResult> crateApiTaskManagerListTasks({
@@ -750,6 +756,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<QueuePages> crateApiTaskManagerListQueues({
+    required TaskManager that,
+    String? searchTerm,
+    required QueueLimits limits,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTaskManager(
+            that,
+            serializer,
+          );
+          sse_encode_opt_String(searchTerm, serializer);
+          sse_encode_box_autoadd_queue_limits(limits, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_queue_pages,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiTaskManagerListQueuesConstMeta,
+        argValues: [that, searchTerm, limits],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTaskManagerListQueuesConstMeta =>
+      const TaskConstMeta(
+        debugName: "TaskManager_list_queues",
+        argNames: ["that", "searchTerm", "limits"],
+      );
+
+  @override
   Future<TaskListResult> crateApiTaskManagerListTasks({
     required TaskManager that,
     required TaskFilter filter,
@@ -766,7 +812,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 16,
             port: port_,
           );
         },
@@ -804,7 +850,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 17,
             port: port_,
           );
         },
@@ -831,7 +877,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -867,7 +913,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 19,
             port: port_,
           );
         },
@@ -905,7 +951,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 20,
             port: port_,
           );
         },
@@ -943,7 +989,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 21,
             port: port_,
           );
         },
@@ -981,7 +1027,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1023,7 +1069,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1058,7 +1104,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1092,7 +1138,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1129,7 +1175,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1167,7 +1213,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1195,7 +1241,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(trustUserCerts, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -1223,7 +1269,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1307,9 +1353,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  QueueLimits dco_decode_box_autoadd_queue_limits(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_queue_limits(raw);
+  }
+
+  @protected
   TaskFilter dco_decode_box_autoadd_task_filter(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_task_filter(raw);
+  }
+
+  @protected
+  TaskQueue dco_decode_box_autoadd_task_queue(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_task_queue(raw);
   }
 
   @protected
@@ -1425,6 +1483,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TaskQueue? dco_decode_opt_box_autoadd_task_queue(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_task_queue(raw);
+  }
+
+  @protected
   TaskStatus? dco_decode_opt_box_autoadd_task_status(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_task_status(raw);
@@ -1434,6 +1498,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt? dco_decode_opt_box_autoadd_usize(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_usize(raw);
+  }
+
+  @protected
+  QueueLimits dco_decode_queue_limits(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return QueueLimits(
+      ready: dco_decode_usize(arr[0]),
+      waiting: dco_decode_usize(arr[1]),
+      scheduled: dco_decode_usize(arr[2]),
+    );
+  }
+
+  @protected
+  QueuePages dco_decode_queue_pages(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return QueuePages(
+      ready: dco_decode_task_list_result(arr[0]),
+      waiting: dco_decode_task_list_result(arr[1]),
+      scheduled: dco_decode_task_list_result(arr[2]),
+    );
   }
 
   @protected
@@ -1464,15 +1554,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskFilter dco_decode_task_filter(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return TaskFilter(
       status: dco_decode_opt_box_autoadd_task_status(arr[0]),
       project: dco_decode_opt_String(arr[1]),
       tags: dco_decode_list_String(arr[2]),
       searchTerm: dco_decode_opt_String(arr[3]),
-      offset: dco_decode_usize(arr[4]),
-      limit: dco_decode_usize(arr[5]),
+      queue: dco_decode_opt_box_autoadd_task_queue(arr[4]),
+      offset: dco_decode_usize(arr[5]),
+      limit: dco_decode_usize(arr[6]),
     );
   }
 
@@ -1499,6 +1590,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalCount: dco_decode_usize(arr[1]),
       nextOffset: dco_decode_opt_box_autoadd_usize(arr[2]),
     );
+  }
+
+  @protected
+  TaskQueue dco_decode_task_queue(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TaskQueue.values[raw as int];
   }
 
   @protected
@@ -1673,9 +1770,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  QueueLimits sse_decode_box_autoadd_queue_limits(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_queue_limits(deserializer));
+  }
+
+  @protected
   TaskFilter sse_decode_box_autoadd_task_filter(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_task_filter(deserializer));
+  }
+
+  @protected
+  TaskQueue sse_decode_box_autoadd_task_queue(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_task_queue(deserializer));
   }
 
   @protected
@@ -1840,6 +1951,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TaskQueue? sse_decode_opt_box_autoadd_task_queue(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_task_queue(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   TaskStatus? sse_decode_opt_box_autoadd_task_status(
     SseDeserializer deserializer,
   ) {
@@ -1861,6 +1985,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  QueueLimits sse_decode_queue_limits(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_ready = sse_decode_usize(deserializer);
+    var var_waiting = sse_decode_usize(deserializer);
+    var var_scheduled = sse_decode_usize(deserializer);
+    return QueueLimits(
+      ready: var_ready,
+      waiting: var_waiting,
+      scheduled: var_scheduled,
+    );
+  }
+
+  @protected
+  QueuePages sse_decode_queue_pages(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_ready = sse_decode_task_list_result(deserializer);
+    var var_waiting = sse_decode_task_list_result(deserializer);
+    var var_scheduled = sse_decode_task_list_result(deserializer);
+    return QueuePages(
+      ready: var_ready,
+      waiting: var_waiting,
+      scheduled: var_scheduled,
+    );
   }
 
   @protected
@@ -1886,6 +2036,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_project = sse_decode_opt_String(deserializer);
     var var_tags = sse_decode_list_String(deserializer);
     var var_searchTerm = sse_decode_opt_String(deserializer);
+    var var_queue = sse_decode_opt_box_autoadd_task_queue(deserializer);
     var var_offset = sse_decode_usize(deserializer);
     var var_limit = sse_decode_usize(deserializer);
     return TaskFilter(
@@ -1893,6 +2044,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       project: var_project,
       tags: var_tags,
       searchTerm: var_searchTerm,
+      queue: var_queue,
       offset: var_offset,
       limit: var_limit,
     );
@@ -1917,6 +2069,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalCount: var_totalCount,
       nextOffset: var_nextOffset,
     );
+  }
+
+  @protected
+  TaskQueue sse_decode_task_queue(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TaskQueue.values[inner];
   }
 
   @protected
@@ -2131,12 +2290,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_queue_limits(
+    QueueLimits self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_queue_limits(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_task_filter(
     TaskFilter self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_task_filter(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_task_queue(
+    TaskQueue self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_task_queue(self, serializer);
   }
 
   @protected
@@ -2287,6 +2464,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_task_queue(
+    TaskQueue? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_task_queue(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_task_status(
     TaskStatus? self,
     SseSerializer serializer,
@@ -2310,6 +2500,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_box_autoadd_usize(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_queue_limits(QueueLimits self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(self.ready, serializer);
+    sse_encode_usize(self.waiting, serializer);
+    sse_encode_usize(self.scheduled, serializer);
+  }
+
+  @protected
+  void sse_encode_queue_pages(QueuePages self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_task_list_result(self.ready, serializer);
+    sse_encode_task_list_result(self.waiting, serializer);
+    sse_encode_task_list_result(self.scheduled, serializer);
   }
 
   @protected
@@ -2339,6 +2545,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.project, serializer);
     sse_encode_list_String(self.tags, serializer);
     sse_encode_opt_String(self.searchTerm, serializer);
+    sse_encode_opt_box_autoadd_task_queue(self.queue, serializer);
     sse_encode_usize(self.offset, serializer);
     sse_encode_usize(self.limit, serializer);
   }
@@ -2359,6 +2566,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_task_view(self.tasks, serializer);
     sse_encode_usize(self.totalCount, serializer);
     sse_encode_opt_box_autoadd_usize(self.nextOffset, serializer);
+  }
+
+  @protected
+  void sse_encode_task_queue(TaskQueue self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -2526,6 +2739,17 @@ class TaskManagerImpl extends RustOpaque implements TaskManager {
 
   Future<BigInt> importTasks({required String jsonData}) => RustLib.instance.api
       .crateApiTaskManagerImportTasks(that: this, jsonData: jsonData);
+
+  /// The first tasks of every queue in one read, so switching between
+  /// queues needs no reload. Further pages come from [`Self::list_tasks`].
+  Future<QueuePages> listQueues({
+    String? searchTerm,
+    required QueueLimits limits,
+  }) => RustLib.instance.api.crateApiTaskManagerListQueues(
+    that: this,
+    searchTerm: searchTerm,
+    limits: limits,
+  );
 
   Future<TaskListResult> listTasks({required TaskFilter filter}) => RustLib
       .instance
