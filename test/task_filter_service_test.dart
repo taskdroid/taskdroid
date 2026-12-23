@@ -50,6 +50,39 @@ void main() {
     });
   });
 
+  group('a search with "or" next to other filters', () {
+    String queryFor(String search) {
+      service.setTagFilters(
+        include: {'home'},
+        exclude: {},
+        mode: FilterMatchMode.and,
+      );
+      service.setSearchQuery(search);
+      return service.buildFilterQuery();
+    }
+
+    test('is grouped, so the filters apply to all of it', () {
+      expect(queryFor('a or b'), '+home (a or b)');
+      expect(queryFor('a || b'), '+home (a || b)');
+      expect(queryFor('(a b) or c'), '+home ((a b) or c)');
+    });
+
+    test('has an open quote closed first', () {
+      expect(queryFor("a or mom's"), "+home (a or mom's')");
+    });
+
+    test('is left alone when it needs no group or is unfinished', () {
+      for (final search in ['a b', '(a or b)', 'order', 'a or', 'a or (b']) {
+        expect(queryFor(search), '+home $search');
+      }
+    });
+
+    test('is left alone without other filters', () {
+      service.setSearchQuery('a or b');
+      expect(service.buildFilterQuery(), 'a or b');
+    });
+  });
+
   group('toggles', () {
     test('toggleTag and toggleProject add then remove', () {
       service.toggleTag('t');

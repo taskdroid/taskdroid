@@ -79,6 +79,46 @@ TaskQuery parseTaskQuery(String input) {
   );
 }
 
+/// [query] in a form that can stand next to other terms, which all have to
+/// match too. "or" binds weaker than that, so `+home a or b` would also find
+/// every b that is not +home; this returns `(a or b)`.
+///
+/// A query with errors is returned as it is, so they are still reported.
+String asQueryOperand(String query) {
+  final tokens = _tokenizeQuery(query);
+  if (tokens.isEmpty || _isOrToken(tokens.first)) return query;
+  if (parseTaskQuery(query).hasErrors) return query;
+
+  var depth = 0;
+  for (final token in tokens) {
+    if (token == '(') depth++;
+    if (token == ')') depth--;
+    if (depth == 0 && _isOrToken(token)) {
+      // An open quote would swallow the closing parenthesis.
+      return '($query${_openQuote(query) ?? ''})';
+    }
+  }
+  return query;
+}
+
+// The spellings the Rust parser knows; anything else is search text.
+bool _isOrToken(String token) =>
+    const {'or', 'OR', '||', 'xor', 'XOR'}.contains(token);
+
+/// The quote character [input] leaves open, if any.
+String? _openQuote(String input) {
+  String? quote;
+  for (var i = 0; i < input.length; i++) {
+    final char = input[i];
+    if (quote != null) {
+      if (char == quote) quote = null;
+    } else if (char == '"' || char == '\'') {
+      quote = char;
+    }
+  }
+  return quote;
+}
+
 bool _scanExplicitStatusScope(List<String> tokens) {
   final lowerTokens = tokens.map((t) => t.toLowerCase()).toList();
 

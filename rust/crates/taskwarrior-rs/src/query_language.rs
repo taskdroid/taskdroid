@@ -1598,6 +1598,20 @@ mod tests {
         );
     }
 
+    /// The app relies on this to combine a search with its other filters.
+    #[test]
+    fn or_binds_weaker_than_and_unless_grouped() {
+        let task = task_with(&[("description", "call mom"), ("status", "pending")]);
+
+        assert!(matches_query(&task, "project:work milk or mom"));
+        assert!(!matches_query(&task, "project:work (milk or mom)"));
+        assert!(matches_query(&task, "call (milk or mom)"));
+        assert!(
+            matches_query(&task, "call (milk or 'mom')"),
+            "a closed quote leaves the parenthesis alone"
+        );
+    }
+
     #[test]
     fn project_prefix_matching() {
         let task = task_with(&[("project", "area.personal.sub"), ("status", "pending")]);

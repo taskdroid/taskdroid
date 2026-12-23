@@ -124,6 +124,21 @@ void main() {
     );
   });
 
+  test('the active context applies to every side of an "or" search', () async {
+    SharedPreferences.setMockInitialValues({});
+    final state = TaskState(repository: FakeTaskStore([]).repository);
+    state.defineContext('Work', 'project:work');
+    state.setActiveContext(state.contexts.single.id);
+
+    state.setSearchQuery('milk or mom');
+    expect(state.effectiveSearchQuery, '(project:work) (milk or mom)');
+    state.setSearchQuery('milk');
+    expect(state.effectiveSearchQuery, '(project:work) milk');
+
+    await state.refreshPendingTasks();
+    state.dispose();
+  });
+
   test('loadOpenTasks ignores the current search', () async {
     SharedPreferences.setMockInitialValues({});
     final filters = <TaskFilter>[];

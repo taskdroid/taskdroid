@@ -87,7 +87,7 @@ class TaskState extends ChangeNotifier {
     final userQuery = _buildFilterQuery();
     if (contextQuery.isEmpty) return userQuery;
     if (userQuery.isEmpty) return contextQuery;
-    return '($contextQuery) $userQuery';
+    return '($contextQuery) ${asQueryOperand(userQuery)}';
   }
 
   Set<String> get allTags => _repo.allTags;
