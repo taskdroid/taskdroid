@@ -9,6 +9,13 @@ pub struct TaskFilter {
     pub search_term: Option<String>,
 }
 
+/// the distinct tags and projects in use, each sorted
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskLabels {
+    pub tags: Vec<String>,
+    pub projects: Vec<String>,
+}
+
 /// supported sort fields for task queries
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortField {

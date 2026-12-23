@@ -8,7 +8,7 @@
 use crate::config::Taskrc;
 use crate::error::{Result, TaskError};
 use crate::models::{CreateTaskParams, TaskSnapshot, TaskStatus, UpdateTaskParams};
-use crate::query::{Query, QueryResult, SortField, TaskFilter};
+use crate::query::{Query, QueryResult, SortField, TaskFilter, TaskLabels};
 use crate::query_language::CompiledQuery;
 use crate::replica::{Replica, Storage};
 use crate::tw_json;
@@ -17,7 +17,7 @@ use crate::utils::{
     parse_date_opt_strict, parse_iso8601, task_snapshot_from_task_with_urgency,
 };
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::error::Error as StdError;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -154,6 +154,47 @@ impl TaskDb {
             .ok_or_else(|| TaskError::not_found(format!("Task `{uuid_str}` not found")))?;
         let urgency = calculate_urgency_with_inheritance(task, Utc::now(), &self.config, &tasks);
         Ok(task_snapshot_from_task_with_urgency(task, urgency))
+    }
+
+    /// Like [`Self::get_task`] for several tasks with one read. Unknown and
+    /// invalid UUIDs are left out of the result.
+    pub async fn get_tasks(&mut self, uuid_strs: Vec<String>) -> Result<Vec<TaskSnapshot>> {
+        let tasks = self.load_maintained_tasks().await?;
+        let now = Utc::now();
+        Ok(uuid_strs
+            .iter()
+            .filter_map(|uuid| tasks.get(&Uuid::from_str(uuid).ok()?))
+            .map(|task| {
+                let urgency = calculate_urgency_with_inheritance(task, now, &self.config, &tasks);
+                task_snapshot_from_task_with_urgency(task, urgency)
+            })
+            .collect())
+    }
+
+    /// The tags and projects of every task, completed and deleted included.
+    pub async fn task_labels(&mut self) -> Result<TaskLabels> {
+        // Raw task data: labels do not need the dependency map that building
+        // full tasks costs.
+        let tasks = self
+            .replica_mut()?
+            .all_task_data()
+            .await
+            .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?;
+        let mut tags = BTreeSet::new();
+        let mut projects = BTreeSet::new();
+        for (key, value) in tasks.values().flat_map(|task| task.iter()) {
+            if let Some(tag) = key.strip_prefix("tag_") {
+                if !tag.is_empty() && !is_virtual_tag_name(tag) {
+                    tags.insert(tag);
+                }
+            } else if key == "project" && !value.is_empty() {
+                projects.insert(value.as_str());
+            }
+        }
+        Ok(TaskLabels {
+            tags: tags.into_iter().map(str::to_string).collect(),
+            projects: projects.into_iter().map(str::to_string).collect(),
+        })
     }
 
     /// Runs maintenance and returns every task as it stands afterwards.
@@ -1850,6 +1891,42 @@ mod tests {
             tags: Vec::new(),
             search_term: None,
         }
+    }
+
+    #[tokio::test]
+    async fn labels_are_distinct_and_skip_virtual_tags() {
+        let mut replica = Replica::new(Storage::in_memory());
+        add_raw_task(&mut replica, "a", &[("project", "work"), ("tag_home", "")]).await;
+        add_raw_task(&mut replica, "b", &[("project", "work"), ("tag_next", "")]).await;
+        add_raw_task(&mut replica, "c", &[("tag_home", ""), ("tag_READY", "")]).await;
+        let mut db = TaskDb::new();
+        db.replica = Some(replica);
+
+        let labels = db.task_labels().await.unwrap();
+
+        assert_eq!(labels.tags, ["home", "next"]);
+        assert_eq!(labels.projects, ["work"]);
+    }
+
+    #[tokio::test]
+    async fn get_tasks_leaves_out_unknown_uuids() {
+        let mut replica = Replica::new(Storage::in_memory());
+        add_raw_task(&mut replica, "a", &[]).await;
+        let uuid = replica.all_task_uuids().await.unwrap()[0].to_string();
+        let mut db = TaskDb::new();
+        db.replica = Some(replica);
+
+        let tasks = db
+            .get_tasks(vec![
+                Uuid::new_v4().to_string(),
+                "nonsense".into(),
+                uuid.clone(),
+            ])
+            .await
+            .unwrap();
+
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].core.uuid, uuid);
     }
 
     #[tokio::test]

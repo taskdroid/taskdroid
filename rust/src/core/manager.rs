@@ -8,7 +8,7 @@
 use super::tls;
 use super::{
     ConfigIssue, CreateTaskParams, Pagination, Query, QueryResult, Result, TaskDb, TaskError,
-    TaskFilter, TaskSnapshot, Taskrc, UpdateTaskParams,
+    TaskFilter, TaskLabels, TaskSnapshot, Taskrc, UpdateTaskParams,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -94,6 +94,16 @@ impl TaskManager {
     pub async fn get_task(&self, uuid_str: String) -> Result<TaskSnapshot> {
         let _t = CommandTimer::start("get_task");
         self.db.lock().await.get_task(uuid_str).await
+    }
+
+    pub async fn get_tasks(&self, uuid_strs: Vec<String>) -> Result<Vec<TaskSnapshot>> {
+        let _t = CommandTimer::start("get_tasks");
+        self.db.lock().await.get_tasks(uuid_strs).await
+    }
+
+    pub async fn task_labels(&self) -> Result<TaskLabels> {
+        let _t = CommandTimer::start("task_labels");
+        self.db.lock().await.task_labels().await
     }
 
     pub async fn count_undo_points(&self) -> Result<usize> {

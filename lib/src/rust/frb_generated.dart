@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1451798136;
+  int get rustContentHash => 1181843471;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -137,6 +137,11 @@ abstract class RustLibApi extends BaseApi {
     required String uuidStr,
   });
 
+  Future<List<TaskView>> crateApiTaskManagerGetTasks({
+    required TaskManager that,
+    required List<String> uuidStrs,
+  });
+
   Future<BigInt> crateApiTaskManagerImportTasks({
     required TaskManager that,
     required String jsonData,
@@ -181,6 +186,8 @@ abstract class RustLibApi extends BaseApi {
     required String clientId,
     required String encryptionSecret,
   });
+
+  Future<TaskLabels> crateApiTaskManagerTaskLabels({required TaskManager that});
 
   Future<bool> crateApiTaskManagerUndo({required TaskManager that});
 
@@ -667,6 +674,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<List<TaskView>> crateApiTaskManagerGetTasks({
+    required TaskManager that,
+    required List<String> uuidStrs,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTaskManager(
+            that,
+            serializer,
+          );
+          sse_encode_list_String(uuidStrs, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_task_view,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiTaskManagerGetTasksConstMeta,
+        argValues: [that, uuidStrs],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTaskManagerGetTasksConstMeta =>
+      const TaskConstMeta(
+        debugName: "TaskManager_get_tasks",
+        argNames: ["that", "uuidStrs"],
+      );
+
+  @override
   Future<BigInt> crateApiTaskManagerImportTasks({
     required TaskManager that,
     required String jsonData,
@@ -683,7 +728,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 14,
             port: port_,
           );
         },
@@ -721,7 +766,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 15,
             port: port_,
           );
         },
@@ -759,7 +804,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 16,
             port: port_,
           );
         },
@@ -786,7 +831,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -822,7 +867,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 18,
             port: port_,
           );
         },
@@ -860,7 +905,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 19,
             port: port_,
           );
         },
@@ -898,7 +943,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 20,
             port: port_,
           );
         },
@@ -936,7 +981,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 21,
             port: port_,
           );
         },
@@ -978,7 +1023,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 22,
             port: port_,
           );
         },
@@ -999,6 +1044,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<TaskLabels> crateApiTaskManagerTaskLabels({
+    required TaskManager that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTaskManager(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_task_labels,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiTaskManagerTaskLabelsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTaskManagerTaskLabelsConstMeta =>
+      const TaskConstMeta(
+        debugName: "TaskManager_task_labels",
+        argNames: ["that"],
+      );
+
+  @override
   Future<bool> crateApiTaskManagerUndo({required TaskManager that}) {
     return handler.executeNormal(
       NormalTask(
@@ -1011,7 +1092,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 24,
             port: port_,
           );
         },
@@ -1048,7 +1129,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1086,7 +1167,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1114,7 +1195,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(trustUserCerts, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -1142,7 +1223,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1392,6 +1473,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       searchTerm: dco_decode_opt_String(arr[3]),
       offset: dco_decode_usize(arr[4]),
       limit: dco_decode_usize(arr[5]),
+    );
+  }
+
+  @protected
+  TaskLabels dco_decode_task_labels(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TaskLabels(
+      tags: dco_decode_list_String(arr[0]),
+      projects: dco_decode_list_String(arr[1]),
     );
   }
 
@@ -1803,6 +1896,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       offset: var_offset,
       limit: var_limit,
     );
+  }
+
+  @protected
+  TaskLabels sse_decode_task_labels(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_tags = sse_decode_list_String(deserializer);
+    var var_projects = sse_decode_list_String(deserializer);
+    return TaskLabels(tags: var_tags, projects: var_projects);
   }
 
   @protected
@@ -2243,6 +2344,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_task_labels(TaskLabels self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_String(self.tags, serializer);
+    sse_encode_list_String(self.projects, serializer);
+  }
+
+  @protected
   void sse_encode_task_list_result(
     TaskListResult self,
     SseSerializer serializer,
@@ -2410,6 +2518,12 @@ class TaskManagerImpl extends RustOpaque implements TaskManager {
   Future<TaskView> getTask({required String uuidStr}) => RustLib.instance.api
       .crateApiTaskManagerGetTask(that: this, uuidStr: uuidStr);
 
+  /// Several tasks in one read. Unknown UUIDs are left out.
+  Future<List<TaskView>> getTasks({required List<String> uuidStrs}) => RustLib
+      .instance
+      .api
+      .crateApiTaskManagerGetTasks(that: this, uuidStrs: uuidStrs);
+
   Future<BigInt> importTasks({required String jsonData}) => RustLib.instance.api
       .crateApiTaskManagerImportTasks(that: this, jsonData: jsonData);
 
@@ -2455,6 +2569,10 @@ class TaskManagerImpl extends RustOpaque implements TaskManager {
     clientId: clientId,
     encryptionSecret: encryptionSecret,
   );
+
+  /// The tags and projects of every task, for suggestions and pickers.
+  Future<TaskLabels> taskLabels() =>
+      RustLib.instance.api.crateApiTaskManagerTaskLabels(that: this);
 
   Future<bool> undo() =>
       RustLib.instance.api.crateApiTaskManagerUndo(that: this);

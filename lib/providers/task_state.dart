@@ -131,7 +131,10 @@ class TaskState extends ChangeNotifier {
   }
 
   Future<void> refreshPendingTasks() async {
-    final refresh = _repo.refreshPendingTasks(effectiveSearchQuery);
+    final refresh = _repo.refreshPendingTasks(
+      effectiveSearchQuery,
+      keep: Set.of(_selectedUuids),
+    );
     // The repository flips isLoading synchronously, so announce the load now;
     // otherwise the progress bar and dim only appear once it has finished.
     if (_repo.isLoading) notifyListeners();
@@ -168,6 +171,15 @@ class TaskState extends ChangeNotifier {
 
   Future<TaskView?> getTaskByUuid(String uuid) async =>
       _repo.getTaskByUuid(uuid);
+
+  /// Keeps [uuid] loaded while a screen shows it. See
+  /// [TaskRepository.pinTask].
+  Future<void> pinTask(String uuid) async {
+    await _repo.pinTask(uuid);
+    notifyListeners();
+  }
+
+  void unpinTask(String uuid) => _repo.unpinTask(uuid);
 
   List<TaskView> get dependencyCandidates => _repo.dependencyCandidates;
 

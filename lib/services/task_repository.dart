@@ -3,26 +3,36 @@ import 'package:taskdroid/models/task_virtual_flags.dart';
 import 'package:taskdroid/src/rust/api.dart';
 
 class TaskRepository {
-  /// Test seam: lets a test drive [refreshPendingTasks] with a delayed task
-  /// source instead of a real Rust [TaskManager].
+  /// Test seam: [listTasks] and [getTasks] stand in for a real Rust
+  /// [TaskManager], so a test can answer when it wants to.
   TaskRepository({
     Future<TaskListResult> Function(TaskFilter filter)? listTasks,
-  }) : _listTasksOverride = listTasks;
+    Future<List<TaskView>> Function(List<String> uuids)? getTasks,
+  }) : _listTasksOverride = listTasks,
+       _getTasksOverride = getTasks;
 
   final Future<TaskListResult> Function(TaskFilter filter)? _listTasksOverride;
+  final Future<List<TaskView>> Function(List<String> uuids)? _getTasksOverride;
 
   TaskManager? _taskManager;
   List<TaskView> _allTasks = [];
-  List<TaskView> _allAutocompleteTasks = [];
   List<TaskView> _readyTasks = [];
   List<TaskView> _waitingTasks = [];
   List<TaskView> _scheduledTasks = [];
-  final Map<String, TaskView> _taskByUuid = {};
+  Set<String> _allTags = {};
+  Set<String> _allProjects = {};
+
+  /// The listed tasks, plus the ones kept for [pinTask] and the selection.
+  Map<String, TaskView> _taskByUuid = {};
+
+  /// How many open screens show each task.
+  final Map<String, int> _pinned = {};
 
   bool _isLoading = false;
   String? _error;
   bool _needsRefreshAfterCurrentLoad = false;
   String? _queuedSearchQuery;
+  Set<String> _queuedKeep = const {};
   Future<void>? _inFlightRefresh;
 
   String? _currentProfileId;
@@ -39,35 +49,20 @@ class TaskRepository {
   int get recurrenceLimit => _recurrenceLimit;
 
   List<TaskView> get allTasks => _allTasks;
+
+  /// Finds a listed task, or one that is pinned, selected or fetched since
+  /// the last refresh.
   TaskView? findTaskByUuid(String uuid) => _taskByUuid[uuid];
+
   List<TaskView> get dependencyCandidates => [
     ..._readyTasks,
     ..._waitingTasks,
     ..._scheduledTasks,
   ];
-  Set<String> get allTags {
-    final tags = <String>{};
-    for (final task
-        in (_allAutocompleteTasks.isNotEmpty
-            ? _allAutocompleteTasks
-            : _allTasks)) {
-      tags.addAll(userTags(task.tags));
-    }
-    return tags;
-  }
 
-  Set<String> get allProjects {
-    final projects = <String>{};
-    for (final task
-        in (_allAutocompleteTasks.isNotEmpty
-            ? _allAutocompleteTasks
-            : _allTasks)) {
-      if (task.project != null && task.project!.isNotEmpty) {
-        projects.add(task.project!);
-      }
-    }
-    return projects;
-  }
+  /// The tags and projects of every task, whatever the current filter.
+  Set<String> get allTags => _allTags;
+  Set<String> get allProjects => _allProjects;
 
   // --- profile init
   Future<void> loadProfile(
@@ -111,7 +106,12 @@ class TaskRepository {
   /// running load applies it once it finishes. Every caller's future completes
   /// only after the last queued reload is done, so `TaskState` can notify once
   /// with the final result.
-  Future<void> refreshPendingTasks(String effectiveSearchQuery) {
+  ///
+  /// The tasks in [keep] stay findable even when the list no longer has them.
+  Future<void> refreshPendingTasks(
+    String effectiveSearchQuery, {
+    Set<String> keep = const {},
+  }) {
     if (_taskManager == null && _listTasksOverride == null) {
       return Future<void>.value();
     }
@@ -119,15 +119,19 @@ class TaskRepository {
     if (_isLoading) {
       _needsRefreshAfterCurrentLoad = true;
       _queuedSearchQuery = effectiveSearchQuery;
+      _queuedKeep = keep;
       return _inFlightRefresh ?? Future<void>.value();
     }
 
-    final refresh = _runRefresh(effectiveSearchQuery);
+    final refresh = _runRefresh(effectiveSearchQuery, keep);
     _inFlightRefresh = refresh;
     return refresh;
   }
 
-  Future<void> _runRefresh(String effectiveSearchQuery) async {
+  Future<void> _runRefresh(
+    String effectiveSearchQuery,
+    Set<String> keep,
+  ) async {
     _isLoading = true;
     _error = null;
 
@@ -142,6 +146,8 @@ class TaskRepository {
       );
 
       final result = await _listTasks(filter);
+      final byUuid = {for (final task in result.tasks) task.uuid: task};
+      await _addMissing(byUuid, {..._pinned.keys, ...keep});
       // A newer query arrived while this one was loading, so its result is
       // stale and is dropped; the queued reload below applies the newest one.
       if (_needsRefreshAfterCurrentLoad) return;
@@ -150,10 +156,9 @@ class TaskRepository {
       final waiting = <TaskView>[];
       final scheduled = <TaskView>[];
       _allTasks = result.tasks;
-      _taskByUuid.clear();
+      _taskByUuid = byUuid;
 
       for (final task in result.tasks) {
-        _taskByUuid[task.uuid] = task;
         if (task.status == TaskStatus.pending) {
           if (task.isWaitingAt(now)) {
             waiting.add(task);
@@ -184,7 +189,7 @@ class TaskRepository {
         _queuedSearchQuery = null;
         // Await the queued reload so this future, and every caller waiting on
         // it, resolves once the final result has actually been applied.
-        await refreshPendingTasks(query);
+        await refreshPendingTasks(query, keep: _queuedKeep);
       }
     }
   }
@@ -195,20 +200,66 @@ class TaskRepository {
     return _taskManager!.listTasks(filter: filter);
   }
 
+  /// Adds the tasks [uuids] and the ones they depend on to [tasks], unless
+  /// they are already there.
+  Future<void> _addMissing(
+    Map<String, TaskView> tasks,
+    Set<String> uuids,
+  ) async {
+    Future<void> add(Iterable<String> wanted) async {
+      final missing = {
+        for (final uuid in wanted)
+          if (!tasks.containsKey(uuid)) uuid,
+      };
+      if (missing.isEmpty) return;
+      for (final task in await _getTasks(missing.toList())) {
+        tasks.putIfAbsent(task.uuid, () => task);
+      }
+    }
+
+    try {
+      await add(uuids);
+      await add([for (final uuid in uuids) ...?tasks[uuid]?.depends]);
+    } catch (e) {
+      debugPrint('Failed to load tasks outside the list: $e');
+    }
+  }
+
+  Future<List<TaskView>> _getTasks(List<String> uuids) async {
+    final override = _getTasksOverride;
+    if (override != null) return override(uuids);
+    return await _taskManager?.getTasks(uuidStrs: uuids) ?? const [];
+  }
+
+  /// Keeps [uuid] and the tasks it depends on loaded across refreshes, for a
+  /// screen that shows it, until a matching [unpinTask].
+  Future<void> pinTask(String uuid) async {
+    _pinned.update(uuid, (count) => count + 1, ifAbsent: () => 1);
+    // Again if a refresh replaced the tasks meanwhile without this pin.
+    Map<String, TaskView> tasks;
+    do {
+      tasks = _taskByUuid;
+      await _addMissing(tasks, {uuid});
+    } while (!identical(tasks, _taskByUuid));
+  }
+
+  void unpinTask(String uuid) {
+    final count = _pinned[uuid] ?? 0;
+    if (count > 1) {
+      _pinned[uuid] = count - 1;
+    } else {
+      _pinned.remove(uuid);
+    }
+  }
+
+  /// Reloads [allTags] and [allProjects].
   Future<void> refreshAutocompleteData() async {
     if (_taskManager == null) return;
 
     try {
-      final filter = TaskFilter(
-        status: null,
-        project: null,
-        tags: [],
-        searchTerm: null,
-        offset: BigInt.from(0),
-        limit: BigInt.from(5000),
-      );
-      final result = await _taskManager!.listTasks(filter: filter);
-      _allAutocompleteTasks = result.tasks;
+      final labels = await _taskManager!.taskLabels();
+      _allTags = userTags(labels.tags).toSet();
+      _allProjects = labels.projects.toSet();
     } catch (e) {
       debugPrint('Failed to refresh autocomplete data: $e');
     }

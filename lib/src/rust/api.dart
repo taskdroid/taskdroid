@@ -8,7 +8,7 @@ import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `error_chain`, `extract_recurrence_from_udas`, `extract_uda_value`, `map_error`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `hash`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `hash`
 
 /// Configures the process-wide HTTPS trust store
 ///
@@ -54,6 +54,9 @@ abstract class TaskManager implements RustOpaqueInterface {
 
   Future<TaskView> getTask({required String uuidStr});
 
+  /// Several tasks in one read. Unknown UUIDs are left out.
+  Future<List<TaskView>> getTasks({required List<String> uuidStrs});
+
   Future<BigInt> importTasks({required String jsonData});
 
   Future<TaskListResult> listTasks({required TaskFilter filter});
@@ -75,6 +78,9 @@ abstract class TaskManager implements RustOpaqueInterface {
     required String clientId,
     required String encryptionSecret,
   });
+
+  /// The tags and projects of every task, for suggestions and pickers.
+  Future<TaskLabels> taskLabels();
 
   Future<bool> undo();
 
@@ -243,6 +249,25 @@ class TaskFilter {
           searchTerm == other.searchTerm &&
           offset == other.offset &&
           limit == other.limit;
+}
+
+/// The distinct tags and projects in use, each sorted.
+class TaskLabels {
+  final List<String> tags;
+  final List<String> projects;
+
+  const TaskLabels({required this.tags, required this.projects});
+
+  @override
+  int get hashCode => tags.hashCode ^ projects.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TaskLabels &&
+          runtimeType == other.runtimeType &&
+          tags == other.tags &&
+          projects == other.projects;
 }
 
 class TaskListResult {

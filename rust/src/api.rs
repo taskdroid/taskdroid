@@ -321,6 +321,22 @@ impl From<CoreQueryResult> for TaskListResult {
     }
 }
 
+/// The distinct tags and projects in use, each sorted.
+#[derive(Debug, Clone)]
+pub struct TaskLabels {
+    pub tags: Vec<String>,
+    pub projects: Vec<String>,
+}
+
+impl From<core::TaskLabels> for TaskLabels {
+    fn from(value: core::TaskLabels) -> Self {
+        Self {
+            tags: value.tags,
+            projects: value.projects,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateTaskParams {
     pub description: String,
@@ -462,6 +478,17 @@ impl TaskManager {
 
     pub async fn get_task(&self, uuid_str: String) -> Result<TaskView> {
         map_error(self.inner.get_task(uuid_str).await).map(Into::into)
+    }
+
+    /// Several tasks in one read. Unknown UUIDs are left out.
+    pub async fn get_tasks(&self, uuid_strs: Vec<String>) -> Result<Vec<TaskView>> {
+        let tasks = map_error(self.inner.get_tasks(uuid_strs).await)?;
+        Ok(tasks.into_iter().map(Into::into).collect())
+    }
+
+    /// The tags and projects of every task, for suggestions and pickers.
+    pub async fn task_labels(&self) -> Result<TaskLabels> {
+        map_error(self.inner.task_labels().await).map(Into::into)
     }
 
     pub async fn count_undo_points(&self) -> Result<usize> {

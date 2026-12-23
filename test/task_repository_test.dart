@@ -93,6 +93,60 @@ void main() {
     expect(repository.error, 'Failed to sync with local database.');
   });
 
+  group('tasks outside the list', () {
+    final hidden = makeTask(uuid: 'hidden', depends: ['blocker']);
+    final blocker = makeTask(uuid: 'blocker');
+
+    (TaskRepository, List<List<String>>) repositoryListing(
+      List<TaskView> listed,
+    ) {
+      final requested = <List<String>>[];
+      final repository = TaskRepository(
+        listTasks: (_) async => TaskListResult(
+          tasks: listed,
+          totalCount: BigInt.from(listed.length),
+        ),
+        getTasks: (uuids) async {
+          requested.add(uuids);
+          return [
+            for (final task in [hidden, blocker])
+              if (uuids.contains(task.uuid)) task,
+          ];
+        },
+      );
+      return (repository, requested);
+    }
+
+    test('a pinned task and its dependencies survive a refresh', () async {
+      final (repository, _) = repositoryListing([]);
+      await repository.pinTask('hidden');
+      expect(repository.findTaskByUuid('hidden'), hidden);
+      expect(repository.findTaskByUuid('blocker'), blocker);
+
+      await repository.refreshPendingTasks('');
+      expect(repository.findTaskByUuid('hidden'), hidden);
+      expect(repository.findTaskByUuid('blocker'), blocker);
+      expect(repository.readyTasks, isEmpty);
+
+      repository.unpinTask('hidden');
+      await repository.refreshPendingTasks('');
+      expect(repository.findTaskByUuid('hidden'), isNull);
+    });
+
+    test('a refresh keeps the tasks it is told to', () async {
+      final (repository, _) = repositoryListing([]);
+      await repository.refreshPendingTasks('', keep: {'blocker'});
+      expect(repository.findTaskByUuid('blocker'), blocker);
+    });
+
+    test('listed tasks are not fetched again', () async {
+      final (repository, requested) = repositoryListing([hidden, blocker]);
+      await repository.refreshPendingTasks('', keep: {'hidden'});
+      await repository.pinTask('hidden');
+      expect(requested, isEmpty);
+    });
+  });
+
   test('mutations report a missing profile', () async {
     final repository = TaskRepository();
     const params = UpdateTaskParams(
