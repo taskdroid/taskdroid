@@ -9,14 +9,14 @@ use crate::config::Taskrc;
 use crate::error::{Result, TaskError};
 use crate::models::{CreateTaskParams, TaskSnapshot, TaskStatus, UpdateTaskParams};
 use crate::query::{Query, QueryResult, SortField, TaskFilter};
-use crate::query_language::matches_query_with_config;
+use crate::query_language::CompiledQuery;
 use crate::replica::{Replica, Storage};
 use crate::tw_json;
 use crate::utils::{
-    calculate_urgency, calculate_urgency_with_inheritance, is_virtual_tag_name,
-    parse_date_opt_str_strict, parse_date_opt_strict, parse_iso8601,
-    task_snapshot_from_task_with_urgency,
+    calculate_urgency_with_inheritance, is_virtual_tag_name, parse_date_opt_str_strict,
+    parse_date_opt_strict, parse_iso8601, task_snapshot_from_task_with_urgency,
 };
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::error::Error as StdError;
 use std::path::PathBuf;
@@ -26,6 +26,14 @@ use taskchampion::{
     chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday},
 };
 use tracing::{debug, info, warn};
+
+type TaskMap = HashMap<Uuid, taskchampion::Task>;
+
+/// A task that matched a query, with the urgency it is sorted by.
+struct RankedTask<'a> {
+    task: &'a taskchampion::Task,
+    urgency: f32,
+}
 
 /// A synchronous handle to a TaskChampion replica plus its Taskwarrior config.
 ///
@@ -111,36 +119,13 @@ impl TaskDb {
 
     pub async fn query_tasks(&mut self, query: Query) -> Result<QueryResult> {
         let started_at = std::time::Instant::now();
-        let recurrence_limit = self.recurrence_limit();
-        let replica = self.replica_mut()?;
-        Self::apply_maintenance(replica, recurrence_limit).await?;
-        let all_tasks: Vec<_> = replica
-            .all_tasks()
-            .await
-            .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?
-            .into_iter()
-            .collect();
-        let task_map = task_map_from_pairs(&all_tasks);
+        let tasks = self.load_maintained_tasks().await?;
         let now = Utc::now();
+        let mut ranked = self.matching_tasks(&tasks, &query.filter, now);
+        sort_ranked(&mut ranked, query.sort.field, query.sort.descending);
 
-        let mut filtered: Vec<TaskSnapshot> = all_tasks
-            .into_iter()
-            .filter(|(_, task)| matches_filter(task, &query.filter, &self.config))
-            .map(|(_, task)| {
-                let urgency =
-                    calculate_urgency_with_inheritance(&task, now, &self.config, &task_map);
-                task_snapshot_from_task_with_urgency(task, urgency)
-            })
-            .collect();
-
-        sort_snapshots(&mut filtered, query.sort.field, query.sort.descending);
-
-        let total = filtered.len();
-        let tasks = filtered
-            .into_iter()
-            .skip(query.pagination.offset)
-            .take(query.pagination.limit)
-            .collect::<Vec<_>>();
+        let total = ranked.len();
+        let tasks = snapshot_page(&ranked, query.pagination.offset, query.pagination.limit);
         let next_offset = if query.pagination.offset + tasks.len() < total {
             Some(query.pagination.offset + tasks.len())
         } else {
@@ -163,35 +148,36 @@ impl TaskDb {
 
     pub async fn get_task(&mut self, uuid_str: String) -> Result<TaskSnapshot> {
         let uuid = parse_uuid(&uuid_str)?;
-        let inherit = self.config.get_bool("urgency.inherit", false);
-        let recurrence_limit = self.recurrence_limit();
-        let replica = self.replica_mut()?;
-        Self::apply_maintenance(replica, recurrence_limit).await?;
-
-        if !inherit {
-            let task = replica
-                .get_task(uuid)
-                .await
-                .map_err(|e| TaskError::storage(format!("Failed to fetch task: {e}")))?
-                .ok_or_else(|| TaskError::not_found(format!("Task `{uuid_str}` not found")))?;
-            let urgency = calculate_urgency(&task, Utc::now(), &self.config);
-            return Ok(task_snapshot_from_task_with_urgency(task, urgency));
-        }
-
-        let all_tasks: Vec<_> = replica
-            .all_tasks()
-            .await
-            .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?
-            .into_iter()
-            .collect();
-        let task_map = task_map_from_pairs(&all_tasks);
-        let task = task_map
+        let tasks = self.load_maintained_tasks().await?;
+        let task = tasks
             .get(&uuid)
-            .cloned()
             .ok_or_else(|| TaskError::not_found(format!("Task `{uuid_str}` not found")))?;
-        let urgency =
-            calculate_urgency_with_inheritance(&task, Utc::now(), &self.config, &task_map);
+        let urgency = calculate_urgency_with_inheritance(task, Utc::now(), &self.config, &tasks);
         Ok(task_snapshot_from_task_with_urgency(task, urgency))
+    }
+
+    /// Runs maintenance and returns every task as it stands afterwards.
+    async fn load_maintained_tasks(&mut self) -> Result<TaskMap> {
+        let recurrence_limit = self.recurrence_limit();
+        maintain_and_load(self.replica_mut()?, recurrence_limit).await
+    }
+
+    /// The tasks that pass `filter`, with their urgency, in no particular order.
+    fn matching_tasks<'a>(
+        &self,
+        tasks: &'a TaskMap,
+        filter: &TaskFilter,
+        now: DateTime<Utc>,
+    ) -> Vec<RankedTask<'a>> {
+        let search = filter.search_term.as_deref().map(CompiledQuery::new);
+        tasks
+            .values()
+            .filter(|task| matches_filter(task, filter, search.as_ref(), now, &self.config))
+            .map(|task| RankedTask {
+                task,
+                urgency: calculate_urgency_with_inheritance(task, now, &self.config, tasks),
+            })
+            .collect()
     }
 
     pub async fn count_undo_points(&mut self) -> Result<usize> {
@@ -664,25 +650,20 @@ impl TaskDb {
     }
 
     pub async fn export_tasks(&mut self, include_deleted: bool) -> Result<String> {
-        let recurrence_limit = self.recurrence_limit();
-        let replica = self.replica_mut()?;
-        Self::apply_maintenance(replica, recurrence_limit).await?;
-        let all_tasks: Vec<_> = replica
-            .all_tasks()
-            .await
-            .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?
-            .into_iter()
-            .collect();
-        let task_map = task_map_from_pairs(&all_tasks);
+        let mut all_tasks = self.load_maintained_tasks().await?;
         let now = Utc::now();
-        let tasks = all_tasks
-            .into_iter()
+        let urgencies: Vec<_> = all_tasks
+            .iter()
             .filter(|(_, task)| include_deleted || task.get_status() != TcStatus::Deleted)
-            .map(|(_, task)| {
+            .map(|(uuid, task)| {
                 let urgency =
-                    calculate_urgency_with_inheritance(&task, now, &self.config, &task_map);
-                (task, urgency)
+                    calculate_urgency_with_inheritance(task, now, &self.config, &all_tasks);
+                (*uuid, urgency)
             })
+            .collect();
+        let tasks = urgencies
+            .into_iter()
+            .filter_map(|(uuid, urgency)| Some((all_tasks.remove(&uuid)?, urgency)))
             .collect::<Vec<_>>();
         tw_json::tasks_to_json(tasks, &self.config)
     }
@@ -910,20 +891,17 @@ impl TaskDb {
     }
 
     pub async fn apply_maintenance(replica: &mut Replica, recurrence_limit: usize) -> Result<()> {
-        Self::expire_until_tasks(replica).await?;
-        Self::ensure_recurrence_instances(replica, recurrence_limit).await
+        maintain_and_load(replica, recurrence_limit).await?;
+        Ok(())
     }
 
-    pub async fn expire_until_tasks(replica: &mut Replica) -> Result<()> {
+    /// Deletes the tasks whose `until` date has passed. Returns whether any
+    /// were, which makes `all_tasks` out of date.
+    async fn expire_until_tasks(replica: &mut Replica, all_tasks: &TaskMap) -> Result<bool> {
         let now = Utc::now();
-        let all_tasks = replica
-            .all_tasks()
-            .await
-            .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?;
-
         let mut ops = Operations::new();
         let mut changed = false;
-        for (_, mut task) in all_tasks {
+        for task in all_tasks.values() {
             if task.get_status() == TcStatus::Deleted {
                 continue;
             }
@@ -934,6 +912,7 @@ impl TaskDb {
                 continue;
             };
             if until <= now {
+                let mut task = task.clone();
                 task.set_status(TcStatus::Deleted, &mut ops).map_err(|e| {
                     TaskError::conflict(format!("Failed to expire task `{}`: {e}", task.get_uuid()))
                 })?;
@@ -950,18 +929,25 @@ impl TaskDb {
                 .await
                 .map_err(|e| TaskError::storage(format!("Failed to expire tasks: {e}")))?;
         }
-        Ok(())
+        Ok(changed)
     }
 
     pub async fn ensure_recurrence_instances(
         replica: &mut Replica,
         recurrence_limit: usize,
     ) -> Result<()> {
-        let all_tasks = replica
-            .all_tasks()
-            .await
-            .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))?;
+        let all_tasks = load_all_tasks(replica).await?;
+        Self::create_recurrence_instances(replica, &all_tasks, recurrence_limit).await?;
+        Ok(())
+    }
 
+    /// Returns whether anything was written, which makes `all_tasks` out of
+    /// date.
+    async fn create_recurrence_instances(
+        replica: &mut Replica,
+        all_tasks: &TaskMap,
+        recurrence_limit: usize,
+    ) -> Result<bool> {
         let templates: Vec<_> = all_tasks
             .iter()
             .filter_map(|(_, task)| {
@@ -974,7 +960,7 @@ impl TaskDb {
             .collect();
 
         if templates.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
 
         let now = Utc::now();
@@ -1195,7 +1181,7 @@ impl TaskDb {
                 .map_err(|e| TaskError::storage(format!("Failed to maintain recurrence: {e}")))?;
         }
 
-        Ok(())
+        Ok(changed)
     }
 
     pub async fn set_status_for_tasks(
@@ -1556,23 +1542,47 @@ fn parse_optional_datetime_string(
     parse_optional_datetime(value, field, uuid).map(|opt| opt.map(|dt| dt.to_rfc3339()))
 }
 
-fn matches_filter(task: &taskchampion::Task, filter: &TaskFilter, config: &Taskrc) -> bool {
-    let task_status = crate::utils::map_tc_to_status(task.get_status());
-    if let Some(status) = filter.status {
-        if task_status != status {
-            return false;
-        }
-    }
+async fn load_all_tasks(replica: &mut Replica) -> Result<TaskMap> {
+    replica
+        .all_tasks()
+        .await
+        .map_err(|e| TaskError::storage(format!("Failed to fetch tasks: {e}")))
+}
 
-    if let Some(project) = &filter.project {
-        if task.get_value("project").as_deref() != Some(project.as_str()) {
+/// Expires tasks and creates recurring instances, then returns every task.
+///
+/// Reading all tasks is the main cost of a query, so the steps share one read
+/// and only a step that wrote something causes another.
+async fn maintain_and_load(replica: &mut Replica, recurrence_limit: usize) -> Result<TaskMap> {
+    let mut tasks = load_all_tasks(replica).await?;
+    if TaskDb::expire_until_tasks(replica, &tasks).await? {
+        tasks = load_all_tasks(replica).await?;
+    }
+    if TaskDb::create_recurrence_instances(replica, &tasks, recurrence_limit).await? {
+        tasks = load_all_tasks(replica).await?;
+    }
+    Ok(tasks)
+}
+
+fn matches_filter(
+    task: &taskchampion::Task,
+    filter: &TaskFilter,
+    search: Option<&CompiledQuery>,
+    now: DateTime<Utc>,
+    config: &Taskrc,
+) -> bool {
+    if let Some(status) = filter.status {
+        if crate::utils::map_tc_to_status(task.get_status()) != status {
             return false;
         }
     }
-    if let Some(term) = &filter.search_term {
-        if !matches_query_with_config(task, term, config) {
+    if let Some(project) = &filter.project {
+        if task.get_value("project") != Some(project.as_str()) {
             return false;
         }
+    }
+    if search.is_some_and(|search| !search.matches(task, now, config)) {
+        return false;
     }
     for tag in &filter.tags {
         if let Ok(parsed) = Tag::from_str(tag) {
@@ -1584,45 +1594,33 @@ fn matches_filter(task: &taskchampion::Task, filter: &TaskFilter, config: &Taskr
     true
 }
 
-fn task_map_from_pairs(tasks: &[(Uuid, taskchampion::Task)]) -> HashMap<Uuid, taskchampion::Task> {
-    tasks
+/// Builds the snapshots for one page. They copy every field of a task, so
+/// only the tasks being returned get one.
+fn snapshot_page(ranked: &[RankedTask], offset: usize, limit: usize) -> Vec<TaskSnapshot> {
+    ranked
         .iter()
-        .map(|(uuid, task)| (*uuid, task.clone()))
+        .skip(offset)
+        .take(limit)
+        .map(|ranked| task_snapshot_from_task_with_urgency(ranked.task, ranked.urgency))
         .collect()
 }
 
-fn sort_snapshots(tasks: &mut [TaskSnapshot], field: SortField, descending: bool) {
+fn sort_ranked(tasks: &mut [RankedTask], field: SortField, descending: bool) {
+    // Tasks without the date sort after those with it.
+    fn by_date(a: Option<DateTime<Utc>>, b: Option<DateTime<Utc>>) -> Ordering {
+        match (a, b) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        }
+    }
+
     tasks.sort_by(|a, b| {
         let ordering = match field {
-            SortField::Urgency => a
-                .computed
-                .urgency
-                .partial_cmp(&b.computed.urgency)
-                .unwrap_or(std::cmp::Ordering::Equal),
-            SortField::Due => match (&a.core.due, &b.core.due) {
-                (Some(a_due), Some(b_due)) => a_due.cmp(b_due),
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => std::cmp::Ordering::Equal,
-            },
-            SortField::Created => {
-                let a_entry = if a.core.entry.is_empty() {
-                    None
-                } else {
-                    Some(&a.core.entry)
-                };
-                let b_entry = if b.core.entry.is_empty() {
-                    None
-                } else {
-                    Some(&b.core.entry)
-                };
-                match (a_entry, b_entry) {
-                    (Some(a_e), Some(b_e)) => a_e.cmp(b_e),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
-                    (None, None) => std::cmp::Ordering::Equal,
-                }
-            }
+            SortField::Urgency => a.urgency.partial_cmp(&b.urgency).unwrap_or(Ordering::Equal),
+            SortField::Due => by_date(a.task.get_due(), b.task.get_due()),
+            SortField::Created => by_date(a.task.get_entry(), b.task.get_entry()),
         };
 
         if descending {
@@ -1630,7 +1628,7 @@ fn sort_snapshots(tasks: &mut [TaskSnapshot], field: SortField, descending: bool
         } else {
             ordering
         }
-        .then_with(|| a.core.uuid.cmp(&b.core.uuid))
+        .then_with(|| a.task.get_uuid().cmp(&b.task.get_uuid()))
     });
 }
 
@@ -1827,6 +1825,58 @@ fn recurrence_mask_char(task: &taskchampion::Task) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pending task called `description`, with `fields` set on it.
+    async fn add_raw_task(replica: &mut Replica, description: &str, fields: &[(&str, &str)]) {
+        let mut ops = Operations::new();
+        let mut task = replica.create_task(Uuid::new_v4(), &mut ops).await.unwrap();
+        task.set_description(description.into(), &mut ops).unwrap();
+        task.set_status(TcStatus::Pending, &mut ops).unwrap();
+        for (key, value) in fields {
+            if *key == "status" && *value == "recurring" {
+                task.set_status(TcStatus::Recurring, &mut ops).unwrap();
+            } else {
+                task.set_value(*key, Some(value.to_string()), &mut ops)
+                    .unwrap();
+            }
+        }
+        replica.commit_operations(ops).await.unwrap();
+    }
+
+    fn pending_filter() -> TaskFilter {
+        TaskFilter {
+            status: Some(TaskStatus::Pending),
+            project: None,
+            tags: Vec::new(),
+            search_term: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_query_sees_what_its_own_maintenance_wrote() {
+        let mut replica = Replica::new(Storage::in_memory());
+        let past = (Utc::now() - Duration::days(1)).timestamp().to_string();
+        let due = (Utc::now() + Duration::days(1)).timestamp().to_string();
+        add_raw_task(&mut replica, "expired", &[("until", &past)]).await;
+        add_raw_task(
+            &mut replica,
+            "series",
+            &[("status", "recurring"), ("recur", "daily"), ("due", &due)],
+        )
+        .await;
+        let mut db = TaskDb::new();
+        db.replica = Some(replica);
+
+        let result = db
+            .query_tasks(Query::from_filter(pending_filter(), 0, 10))
+            .await
+            .unwrap();
+
+        // The expired task is gone and the series already has its instance.
+        assert_eq!(result.total, 1);
+        assert_eq!(result.tasks[0].core.description, "series");
+        assert!(result.tasks[0].computed.is_recurring_instance);
+    }
 
     #[tokio::test]
     async fn recurring_child_inherits_wait() {

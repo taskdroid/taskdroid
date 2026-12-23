@@ -134,32 +134,48 @@ enum Flag {
     Orphan,
 }
 
-pub fn matches_query(task: &taskchampion::Task, query: &str) -> bool {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return true;
+/// A search string parsed once, to be matched against many tasks.
+pub struct CompiledQuery {
+    kind: CompiledKind,
+}
+
+enum CompiledKind {
+    Everything,
+    Expr(Expr),
+    /// The text is not a valid query, so it is searched for literally.
+    PlainText(String),
+}
+
+impl CompiledQuery {
+    pub fn new(query: &str) -> Self {
+        let trimmed = query.trim();
+        let kind = if trimmed.is_empty() {
+            CompiledKind::Everything
+        } else {
+            let tokens = merge_comparison_tokens(merge_colon_tokens(tokenize(trimmed)));
+            match Parser::new(tokens).parse() {
+                Some(expr) => CompiledKind::Expr(expr),
+                None => CompiledKind::PlainText(trimmed.to_string()),
+            }
+        };
+        Self { kind }
     }
 
-    let tokens = merge_comparison_tokens(merge_colon_tokens(tokenize(trimmed)));
-    let mut parser = Parser::new(tokens);
-    match parser.parse() {
-        Some(expr) => evaluate_expr(&expr, task, Utc::now(), &Taskrc::default()),
-        None => plain_text_match(task, trimmed),
+    pub fn matches(&self, task: &taskchampion::Task, now: DateTime<Utc>, config: &Taskrc) -> bool {
+        match &self.kind {
+            CompiledKind::Everything => true,
+            CompiledKind::Expr(expr) => evaluate_expr(expr, task, now, config),
+            CompiledKind::PlainText(text) => plain_text_match(task, text),
+        }
     }
 }
 
-pub fn matches_query_with_config(task: &taskchampion::Task, query: &str, config: &Taskrc) -> bool {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return true;
-    }
+pub fn matches_query(task: &taskchampion::Task, query: &str) -> bool {
+    matches_query_with_config(task, query, &Taskrc::default())
+}
 
-    let tokens = merge_comparison_tokens(merge_colon_tokens(tokenize(trimmed)));
-    let mut parser = Parser::new(tokens);
-    match parser.parse() {
-        Some(expr) => evaluate_expr(&expr, task, Utc::now(), config),
-        None => plain_text_match(task, trimmed),
-    }
+pub fn matches_query_with_config(task: &taskchampion::Task, query: &str, config: &Taskrc) -> bool {
+    CompiledQuery::new(query).matches(task, Utc::now(), config)
 }
 
 fn evaluate_expr(
@@ -563,7 +579,7 @@ fn parse_iso_value(value: Option<&str>) -> Option<DateTime<Utc>> {
         .map(|parsed| parsed.with_timezone(&Utc))
 }
 
-fn is_waiting_at(task: &taskchampion::Task, now: DateTime<Utc>) -> bool {
+pub(crate) fn is_waiting_at(task: &taskchampion::Task, now: DateTime<Utc>) -> bool {
     if task.is_waiting() {
         return true;
     }
