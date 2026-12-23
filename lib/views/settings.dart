@@ -674,8 +674,8 @@ class _SettingsPageState extends State<SettingsPage> {
     await _mirrorOpenTasks(context, effectiveProfile);
   }
 
-  /// Makes the calendar match the open tasks. Returns false, leaving the
-  /// calendar as it is, when the tasks cannot be read.
+  /// Makes the calendar match the open tasks. Says so and returns false when
+  /// that fails. The calendar stays as it is when the tasks cannot be read.
   Future<bool> _mirrorOpenTasks(BuildContext context, Profile profile) async {
     final messenger = ScaffoldMessenger.of(context);
     final List<TaskView> tasks;
@@ -690,11 +690,23 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       return false;
     }
-    await CalendarService().batchSync(
-      tasks,
-      calendarId: profile.calendarId,
-      reminderMinutes: profile.calendarReminderMinutes,
-    );
+    try {
+      await CalendarService().batchSync(
+        tasks,
+        calendarId: profile.calendarId,
+        reminderMinutes: profile.calendarReminderMinutes,
+      );
+    } catch (e) {
+      debugPrint('Failed to update the calendar: $e');
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not update the calendar. Some events may be missing.',
+          ),
+        ),
+      );
+      return false;
+    }
     return true;
   }
 

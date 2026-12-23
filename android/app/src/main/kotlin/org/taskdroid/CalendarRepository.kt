@@ -16,6 +16,9 @@ class CalendarRepository(
     private val UUID_TAG_PREFIX = "[TaskDroid ID: "
     private val UUID_TAG_SUFFIX = "]"
 
+    // Android refuses a batch of about 1 MB, which some 800 events reach.
+    private val MAX_BATCH_OPERATIONS = 150
+
     fun listWritableCalendars(): List<Map<String, Any?>> {
         val projection =
             arrayOf(
@@ -183,13 +186,24 @@ class CalendarRepository(
         }
     }
 
+    /**
+     * Makes the calendar match [tasks]: adds and updates their events, then
+     * removes the events of all other tasks. Throws when the calendar cannot
+     * be read or updated; batches applied before the failure stay.
+     */
     fun batchSync(
         tasks: List<Map<String, Any>>,
         requestedCalendarId: Long?,
         requestedReminderMinutes: Int?,
-    ): String {
-        val calId = resolveCalendarId(requestedCalendarId) ?: return "No Calendar Found"
+    ) {
+        val calId = checkNotNull(resolveCalendarId(requestedCalendarId)) { "No writable calendar" }
         val ops = ArrayList<ContentProviderOperation>()
+
+        fun flush() {
+            if (ops.isEmpty()) return
+            context.contentResolver.applyBatch(CalendarContract.AUTHORITY, ops)
+            ops.clear()
+        }
 
         val existingEvents = HashMap<String, Long>()
         val projection = arrayOf(CalendarContract.Events._ID, CalendarContract.Events.DESCRIPTION)
@@ -216,8 +230,6 @@ class CalendarRepository(
                     }
                 }
             }
-        } catch (e: Exception) {
-            return "Error querying calendar: ${e.message}"
         } finally {
             cursor?.close()
         }
@@ -235,6 +247,9 @@ class CalendarRepository(
             val targetCalendarId = resolveCalendarId(taskCalendarId ?: requestedCalendarId) ?: calId
             val reminderMinutes = taskReminderMinutes ?: requestedReminderMinutes
 
+            // Only between tasks: a reminder refers to its event by position in
+            // the batch, so the two must stay together.
+            if (ops.size >= MAX_BATCH_OPERATIONS) flush()
             incomingUuids.add(uuid)
             val finalDesc = buildDescriptionWithTag(rawDesc, uuid)
 
@@ -300,6 +315,7 @@ class CalendarRepository(
         // orphans
         for ((uuid, eventId) in existingEvents) {
             if (!incomingUuids.contains(uuid)) {
+                if (ops.size >= MAX_BATCH_OPERATIONS) flush()
                 val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
                 ops.add(
                     ContentProviderOperation
@@ -314,17 +330,7 @@ class CalendarRepository(
             }
         }
 
-        return try {
-            if (ops.isNotEmpty()) {
-                context.contentResolver.applyBatch(CalendarContract.AUTHORITY, ops)
-                "Synced ${ops.size} operations"
-            } else {
-                "No changes needed"
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Batch failed", e)
-            "Batch failed: ${e.message}"
-        }
+        flush()
     }
 
     private fun getEventIdByUuid(uuid: String): Long? {
