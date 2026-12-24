@@ -23,16 +23,45 @@ enum SeriesScope { single, entire }
 
 /// Route entry point: resolves the task and the calendar flag, then shows
 /// [TaskDetailView] or a not-found state.
-class TaskDetailPage extends StatelessWidget {
+class TaskDetailPage extends StatefulWidget {
   final String taskUuid;
 
   const TaskDetailPage({super.key, required this.taskUuid});
 
   @override
+  State<TaskDetailPage> createState() => _TaskDetailPageState();
+}
+
+class _TaskDetailPageState extends State<TaskDetailPage> {
+  late final TaskState _taskState = context.read<TaskState>();
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // The list may not have this task, or may lose it to an edit made here.
+    _taskState.pinTask(widget.taskUuid).whenComplete(() {
+      if (mounted) setState(() => _loading = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _taskState.unpinTask(widget.taskUuid);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Consumer<TaskState>(
       builder: (context, taskState, _) {
-        final task = taskState.findTaskByUuid(taskUuid);
+        final task = taskState.findTaskByUuid(widget.taskUuid);
+        if (task == null && _loading) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(child: CircularProgressIndicator()),
+          );
+        }
         if (task == null) {
           return Scaffold(
             appBar: AppBar(),

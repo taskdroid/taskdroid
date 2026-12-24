@@ -114,8 +114,9 @@ class TaskFilterService {
       ),
     ];
     final userQuery = _searchQuery.trim();
-    if (userQuery.isNotEmpty) parts.add(userQuery);
-    return parts.isEmpty ? '' : parts.join(' ');
+    if (parts.isEmpty) return userQuery;
+    if (userQuery.isNotEmpty) parts.add(asQueryOperand(userQuery));
+    return parts.join(' ');
   }
 
   // Query terms for one include/exclude pair; [mode] joins the included ones.

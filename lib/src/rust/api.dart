@@ -8,7 +8,7 @@ import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `error_chain`, `extract_recurrence_from_udas`, `extract_uda_value`, `map_error`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `hash`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `hash`
 
 /// Configures the process-wide HTTPS trust store
 ///
@@ -54,7 +54,17 @@ abstract class TaskManager implements RustOpaqueInterface {
 
   Future<TaskView> getTask({required String uuidStr});
 
+  /// Several tasks in one read. Unknown UUIDs are left out.
+  Future<List<TaskView>> getTasks({required List<String> uuidStrs});
+
   Future<BigInt> importTasks({required String jsonData});
+
+  /// The first tasks of every queue in one read, so switching between
+  /// queues needs no reload. Further pages come from [`Self::list_tasks`].
+  Future<QueuePages> listQueues({
+    String? searchTerm,
+    required QueueLimits limits,
+  });
 
   Future<TaskListResult> listTasks({required TaskFilter filter});
 
@@ -76,7 +86,12 @@ abstract class TaskManager implements RustOpaqueInterface {
     required String encryptionSecret,
   });
 
-  Future<bool> undo();
+  /// The tags and projects of every task, for suggestions and pickers.
+  Future<TaskLabels> taskLabels();
+
+  /// Reverts the last change. Returns the UUIDs of the tasks it touched, or
+  /// null when there was nothing to undo.
+  Future<List<String>?> undo();
 
   Future<void> updateTask({
     required String uuidStr,
@@ -169,6 +184,57 @@ class CreateTaskParams {
           udas == other.udas;
 }
 
+/// How many tasks to return from each queue.
+class QueueLimits {
+  final BigInt ready;
+  final BigInt waiting;
+  final BigInt scheduled;
+
+  const QueueLimits({
+    required this.ready,
+    required this.waiting,
+    required this.scheduled,
+  });
+
+  @override
+  int get hashCode => ready.hashCode ^ waiting.hashCode ^ scheduled.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QueueLimits &&
+          runtimeType == other.runtimeType &&
+          ready == other.ready &&
+          waiting == other.waiting &&
+          scheduled == other.scheduled;
+}
+
+/// The most urgent tasks of each queue. `total_count` is the size of the
+/// whole queue.
+class QueuePages {
+  final TaskListResult ready;
+  final TaskListResult waiting;
+  final TaskListResult scheduled;
+
+  const QueuePages({
+    required this.ready,
+    required this.waiting,
+    required this.scheduled,
+  });
+
+  @override
+  int get hashCode => ready.hashCode ^ waiting.hashCode ^ scheduled.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QueuePages &&
+          runtimeType == other.runtimeType &&
+          ready == other.ready &&
+          waiting == other.waiting &&
+          scheduled == other.scheduled;
+}
+
 /// result of connectivity check
 class ServerTestResult {
   final bool success;
@@ -211,6 +277,9 @@ class TaskFilter {
   final String? project;
   final List<String> tags;
   final String? searchTerm;
+
+  /// Only pending tasks in this queue.
+  final TaskQueue? queue;
   final BigInt offset;
   final BigInt limit;
 
@@ -219,6 +288,7 @@ class TaskFilter {
     this.project,
     required this.tags,
     this.searchTerm,
+    this.queue,
     required this.offset,
     required this.limit,
   });
@@ -229,6 +299,7 @@ class TaskFilter {
       project.hashCode ^
       tags.hashCode ^
       searchTerm.hashCode ^
+      queue.hashCode ^
       offset.hashCode ^
       limit.hashCode;
 
@@ -241,8 +312,28 @@ class TaskFilter {
           project == other.project &&
           tags == other.tags &&
           searchTerm == other.searchTerm &&
+          queue == other.queue &&
           offset == other.offset &&
           limit == other.limit;
+}
+
+/// The distinct tags and projects in use, each sorted.
+class TaskLabels {
+  final List<String> tags;
+  final List<String> projects;
+
+  const TaskLabels({required this.tags, required this.projects});
+
+  @override
+  int get hashCode => tags.hashCode ^ projects.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TaskLabels &&
+          runtimeType == other.runtimeType &&
+          tags == other.tags &&
+          projects == other.projects;
 }
 
 class TaskListResult {
@@ -269,6 +360,9 @@ class TaskListResult {
           totalCount == other.totalCount &&
           nextOffset == other.nextOffset;
 }
+
+/// Where a pending task sits; every pending task is in exactly one queue.
+enum TaskQueue { ready, waiting, scheduled }
 
 /// FRB-facing task status enum
 enum TaskStatus { pending, completed, deleted, recurring }

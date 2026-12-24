@@ -6,7 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taskdroid/models/task_dates.dart';
 import 'package:taskdroid/providers/profile_state.dart';
 import 'package:taskdroid/providers/task_state.dart';
-import 'package:taskdroid/services/task_repository.dart';
 import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/views/task_detail.dart';
 
@@ -39,12 +38,7 @@ TaskView _task({
 
 /// A [TaskState] whose store holds [tasks].
 Future<TaskState> _state(List<TaskView> tasks) async {
-  final state = TaskState(
-    repository: TaskRepository(
-      listTasks: (_) async =>
-          TaskListResult(tasks: tasks, totalCount: BigInt.from(tasks.length)),
-    ),
-  );
+  final state = TaskState(repository: FakeTaskStore(tasks).repository);
   await state.refreshPendingTasks();
   return state;
 }

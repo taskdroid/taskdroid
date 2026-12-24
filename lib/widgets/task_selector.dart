@@ -17,6 +17,13 @@ class TaskSelector extends StatefulWidget {
 
 class _TaskSelectorState extends State<TaskSelector> {
   String _query = '';
+  late final Future<List<TaskView>> _candidates;
+
+  @override
+  void initState() {
+    super.initState();
+    _candidates = context.read<TaskState>().loadOpenTasks();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,9 +60,19 @@ class _TaskSelectorState extends State<TaskSelector> {
                 ),
                 const SizedBox(height: AppSpace.xl),
                 Expanded(
-                  child: Consumer<TaskState>(
-                    builder: (context, state, _) {
-                      final tasks = state.dependencyCandidates.where((t) {
+                  child: FutureBuilder<List<TaskView>>(
+                    future: _candidates,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const Center(
+                          child: Text('Could not load your tasks'),
+                        );
+                      }
+                      final candidates = snapshot.data;
+                      if (candidates == null) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final tasks = candidates.where((t) {
                         // filter out already selected or self-referencing tasks
                         if (widget.excludedUuids.contains(t.uuid)) return false;
 

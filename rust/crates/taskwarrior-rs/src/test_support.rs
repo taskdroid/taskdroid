@@ -62,7 +62,7 @@ impl BlockingTaskDb {
     }
 
     pub fn undo(&mut self) -> Result<bool> {
-        block_on(self.0.undo())
+        block_on(self.0.undo()).map(|touched| touched.is_some())
     }
 
     pub fn add_task(&mut self, params: CreateTaskParams) -> Result<String> {

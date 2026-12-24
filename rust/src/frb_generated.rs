@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1451798136;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -805993743;
 
 // Section: executor
 
@@ -749,6 +749,64 @@ fn wire__crate__api__TaskManager_get_task_impl(
         },
     )
 }
+fn wire__crate__api__TaskManager_get_tasks_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "TaskManager_get_tasks",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TaskManager>,
+            >>::sse_decode(&mut deserializer);
+            let api_uuid_strs = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::TaskManager::get_tasks(&*api_that_guard, api_uuid_strs)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__TaskManager_import_tasks_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -799,6 +857,68 @@ fn wire__crate__api__TaskManager_import_tasks_impl(
                         let output_ok =
                             crate::api::TaskManager::import_tasks(&*api_that_guard, api_json_data)
                                 .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__TaskManager_list_queues_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "TaskManager_list_queues",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TaskManager>,
+            >>::sse_decode(&mut deserializer);
+            let api_search_term = <Option<String>>::sse_decode(&mut deserializer);
+            let api_limits = <crate::api::QueueLimits>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::TaskManager::list_queues(
+                            &*api_that_guard,
+                            api_search_term,
+                            api_limits,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1256,6 +1376,62 @@ fn wire__crate__api__TaskManager_sync_impl(
         },
     )
 }
+fn wire__crate__api__TaskManager_task_labels_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "TaskManager_task_labels",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TaskManager>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::TaskManager::task_labels(&*api_that_guard).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__TaskManager_undo_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1701,6 +1877,17 @@ impl SseDecode for Option<bool> {
     }
 }
 
+impl SseDecode for Option<crate::api::TaskQueue> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::TaskQueue>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::TaskStatus> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1720,6 +1907,45 @@ impl SseDecode for Option<usize> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for Option<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<String>>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for crate::api::QueueLimits {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_ready = <usize>::sse_decode(deserializer);
+        let mut var_waiting = <usize>::sse_decode(deserializer);
+        let mut var_scheduled = <usize>::sse_decode(deserializer);
+        return crate::api::QueueLimits {
+            ready: var_ready,
+            waiting: var_waiting,
+            scheduled: var_scheduled,
+        };
+    }
+}
+
+impl SseDecode for crate::api::QueuePages {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_ready = <crate::api::TaskListResult>::sse_decode(deserializer);
+        let mut var_waiting = <crate::api::TaskListResult>::sse_decode(deserializer);
+        let mut var_scheduled = <crate::api::TaskListResult>::sse_decode(deserializer);
+        return crate::api::QueuePages {
+            ready: var_ready,
+            waiting: var_waiting,
+            scheduled: var_scheduled,
+        };
     }
 }
 
@@ -1754,6 +1980,7 @@ impl SseDecode for crate::api::TaskFilter {
         let mut var_project = <Option<String>>::sse_decode(deserializer);
         let mut var_tags = <Vec<String>>::sse_decode(deserializer);
         let mut var_searchTerm = <Option<String>>::sse_decode(deserializer);
+        let mut var_queue = <Option<crate::api::TaskQueue>>::sse_decode(deserializer);
         let mut var_offset = <usize>::sse_decode(deserializer);
         let mut var_limit = <usize>::sse_decode(deserializer);
         return crate::api::TaskFilter {
@@ -1761,8 +1988,21 @@ impl SseDecode for crate::api::TaskFilter {
             project: var_project,
             tags: var_tags,
             search_term: var_searchTerm,
+            queue: var_queue,
             offset: var_offset,
             limit: var_limit,
+        };
+    }
+}
+
+impl SseDecode for crate::api::TaskLabels {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_tags = <Vec<String>>::sse_decode(deserializer);
+        let mut var_projects = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::TaskLabels {
+            tags: var_tags,
+            projects: var_projects,
         };
     }
 }
@@ -1777,6 +2017,19 @@ impl SseDecode for crate::api::TaskListResult {
             tasks: var_tasks,
             total_count: var_totalCount,
             next_offset: var_nextOffset,
+        };
+    }
+}
+
+impl SseDecode for crate::api::TaskQueue {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::TaskQueue::Ready,
+            1 => crate::api::TaskQueue::Waiting,
+            2 => crate::api::TaskQueue::Scheduled,
+            _ => unreachable!("Invalid variant for TaskQueue: {}", inner),
         };
     }
 }
@@ -1961,25 +2214,28 @@ fn pde_ffi_dispatcher_primary_impl(
             wire__crate__api__TaskManager_get_config_value_impl(port, ptr, rust_vec_len, data_len)
         }
         12 => wire__crate__api__TaskManager_get_task_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__TaskManager_import_tasks_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__TaskManager_list_tasks_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__TaskManager_load_profile_impl(port, ptr, rust_vec_len, data_len),
-        17 => {
+        13 => wire__crate__api__TaskManager_get_tasks_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__TaskManager_import_tasks_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__TaskManager_list_queues_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__TaskManager_list_tasks_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__TaskManager_load_profile_impl(port, ptr, rust_vec_len, data_len),
+        19 => {
             wire__crate__api__TaskManager_set_config_value_impl(port, ptr, rust_vec_len, data_len)
         }
-        18 => wire__crate__api__TaskManager_set_recurrence_limit_impl(
+        20 => wire__crate__api__TaskManager_set_recurrence_limit_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        19 => wire__crate__api__TaskManager_start_tasks_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__TaskManager_stop_tasks_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__TaskManager_sync_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__TaskManager_undo_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__TaskManager_update_task_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__TaskManager_validate_taskrc_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__test_server_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__TaskManager_start_tasks_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__TaskManager_stop_tasks_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__TaskManager_sync_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__TaskManager_task_labels_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__TaskManager_undo_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__TaskManager_update_task_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__TaskManager_validate_taskrc_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__test_server_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1992,8 +2248,8 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        16 => wire__crate__api__TaskManager_new_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__configure_tls_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__TaskManager_new_impl(ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__configure_tls_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2060,6 +2316,40 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::CreateTaskParams>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::QueueLimits {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.ready.into_into_dart().into_dart(),
+            self.waiting.into_into_dart().into_dart(),
+            self.scheduled.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::QueueLimits {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::QueueLimits> for crate::api::QueueLimits {
+    fn into_into_dart(self) -> crate::api::QueueLimits {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::QueuePages {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.ready.into_into_dart().into_dart(),
+            self.waiting.into_into_dart().into_dart(),
+            self.scheduled.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::QueuePages {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::QueuePages> for crate::api::QueuePages {
+    fn into_into_dart(self) -> crate::api::QueuePages {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::ServerTestResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2101,6 +2391,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::TaskFilter {
             self.project.into_into_dart().into_dart(),
             self.tags.into_into_dart().into_dart(),
             self.search_term.into_into_dart().into_dart(),
+            self.queue.into_into_dart().into_dart(),
             self.offset.into_into_dart().into_dart(),
             self.limit.into_into_dart().into_dart(),
         ]
@@ -2110,6 +2401,22 @@ impl flutter_rust_bridge::IntoDart for crate::api::TaskFilter {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::TaskFilter {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::TaskFilter> for crate::api::TaskFilter {
     fn into_into_dart(self) -> crate::api::TaskFilter {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::TaskLabels {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.tags.into_into_dart().into_dart(),
+            self.projects.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::TaskLabels {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::TaskLabels> for crate::api::TaskLabels {
+    fn into_into_dart(self) -> crate::api::TaskLabels {
         self
     }
 }
@@ -2127,6 +2434,23 @@ impl flutter_rust_bridge::IntoDart for crate::api::TaskListResult {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::TaskListResult {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::TaskListResult> for crate::api::TaskListResult {
     fn into_into_dart(self) -> crate::api::TaskListResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::TaskQueue {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Ready => 0.into_dart(),
+            Self::Waiting => 1.into_dart(),
+            Self::Scheduled => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::TaskQueue {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::TaskQueue> for crate::api::TaskQueue {
+    fn into_into_dart(self) -> crate::api::TaskQueue {
         self
     }
 }
@@ -2399,6 +2723,16 @@ impl SseEncode for Option<bool> {
     }
 }
 
+impl SseEncode for Option<crate::api::TaskQueue> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::TaskQueue>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::TaskStatus> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2416,6 +2750,34 @@ impl SseEncode for Option<usize> {
         if let Some(value) = self {
             <usize>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for Option<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<String>>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for crate::api::QueueLimits {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <usize>::sse_encode(self.ready, serializer);
+        <usize>::sse_encode(self.waiting, serializer);
+        <usize>::sse_encode(self.scheduled, serializer);
+    }
+}
+
+impl SseEncode for crate::api::QueuePages {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::TaskListResult>::sse_encode(self.ready, serializer);
+        <crate::api::TaskListResult>::sse_encode(self.waiting, serializer);
+        <crate::api::TaskListResult>::sse_encode(self.scheduled, serializer);
     }
 }
 
@@ -2442,8 +2804,17 @@ impl SseEncode for crate::api::TaskFilter {
         <Option<String>>::sse_encode(self.project, serializer);
         <Vec<String>>::sse_encode(self.tags, serializer);
         <Option<String>>::sse_encode(self.search_term, serializer);
+        <Option<crate::api::TaskQueue>>::sse_encode(self.queue, serializer);
         <usize>::sse_encode(self.offset, serializer);
         <usize>::sse_encode(self.limit, serializer);
+    }
+}
+
+impl SseEncode for crate::api::TaskLabels {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.tags, serializer);
+        <Vec<String>>::sse_encode(self.projects, serializer);
     }
 }
 
@@ -2453,6 +2824,23 @@ impl SseEncode for crate::api::TaskListResult {
         <Vec<crate::api::TaskView>>::sse_encode(self.tasks, serializer);
         <usize>::sse_encode(self.total_count, serializer);
         <Option<usize>>::sse_encode(self.next_offset, serializer);
+    }
+}
+
+impl SseEncode for crate::api::TaskQueue {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::TaskQueue::Ready => 0,
+                crate::api::TaskQueue::Waiting => 1,
+                crate::api::TaskQueue::Scheduled => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 

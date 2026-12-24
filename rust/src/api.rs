@@ -283,12 +283,49 @@ impl From<TaskView> for TaskSnapshot {
     }
 }
 
+/// Where a pending task sits; every pending task is in exactly one queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskQueue {
+    Ready,
+    Waiting,
+    Scheduled,
+}
+
+impl From<TaskQueue> for core::TaskQueue {
+    fn from(value: TaskQueue) -> Self {
+        match value {
+            TaskQueue::Ready => Self::Ready,
+            TaskQueue::Waiting => Self::Waiting,
+            TaskQueue::Scheduled => Self::Scheduled,
+        }
+    }
+}
+
+/// How many tasks to return from each queue.
+#[derive(Debug, Clone, Copy)]
+pub struct QueueLimits {
+    pub ready: usize,
+    pub waiting: usize,
+    pub scheduled: usize,
+}
+
+/// The most urgent tasks of each queue. `total_count` is the size of the
+/// whole queue.
+#[derive(Debug, Clone)]
+pub struct QueuePages {
+    pub ready: TaskListResult,
+    pub waiting: TaskListResult,
+    pub scheduled: TaskListResult,
+}
+
 #[derive(Debug, Clone)]
 pub struct TaskFilter {
     pub status: Option<TaskStatus>,
     pub project: Option<String>,
     pub tags: Vec<String>,
     pub search_term: Option<String>,
+    /// Only pending tasks in this queue.
+    pub queue: Option<TaskQueue>,
     pub offset: usize,
     pub limit: usize,
 }
@@ -317,6 +354,22 @@ impl From<CoreQueryResult> for TaskListResult {
             tasks: value.tasks.into_iter().map(Into::into).collect(),
             total_count: value.total,
             next_offset: value.next_offset,
+        }
+    }
+}
+
+/// The distinct tags and projects in use, each sorted.
+#[derive(Debug, Clone)]
+pub struct TaskLabels {
+    pub tags: Vec<String>,
+    pub projects: Vec<String>,
+}
+
+impl From<core::TaskLabels> for TaskLabels {
+    fn from(value: core::TaskLabels) -> Self {
+        Self {
+            tags: value.tags,
+            projects: value.projects,
         }
     }
 }
@@ -456,19 +509,59 @@ impl TaskManager {
             offset: filter.offset,
             limit: filter.limit,
         };
+        let queue = filter.queue.map(Into::into);
         let core_filter: core::TaskFilter = filter.into();
-        map_error(self.inner.list_tasks(core_filter, pagination).await).map(Into::into)
+        map_error(self.inner.list_tasks(core_filter, queue, pagination).await).map(Into::into)
+    }
+
+    /// The first tasks of every queue in one read, so switching between
+    /// queues needs no reload. Further pages come from [`Self::list_tasks`].
+    pub async fn list_queues(
+        &self,
+        search_term: Option<String>,
+        limits: QueueLimits,
+    ) -> Result<QueuePages> {
+        let filter = core::TaskFilter {
+            status: None,
+            project: None,
+            tags: Vec::new(),
+            search_term,
+        };
+        let limits = core::QueueLimits {
+            ready: limits.ready,
+            waiting: limits.waiting,
+            scheduled: limits.scheduled,
+        };
+        let pages = map_error(self.inner.query_queues(filter, limits).await)?;
+        Ok(QueuePages {
+            ready: pages.ready.into(),
+            waiting: pages.waiting.into(),
+            scheduled: pages.scheduled.into(),
+        })
     }
 
     pub async fn get_task(&self, uuid_str: String) -> Result<TaskView> {
         map_error(self.inner.get_task(uuid_str).await).map(Into::into)
     }
 
+    /// Several tasks in one read. Unknown UUIDs are left out.
+    pub async fn get_tasks(&self, uuid_strs: Vec<String>) -> Result<Vec<TaskView>> {
+        let tasks = map_error(self.inner.get_tasks(uuid_strs).await)?;
+        Ok(tasks.into_iter().map(Into::into).collect())
+    }
+
+    /// The tags and projects of every task, for suggestions and pickers.
+    pub async fn task_labels(&self) -> Result<TaskLabels> {
+        map_error(self.inner.task_labels().await).map(Into::into)
+    }
+
     pub async fn count_undo_points(&self) -> Result<usize> {
         map_error(self.inner.count_undo_points().await)
     }
 
-    pub async fn undo(&self) -> Result<bool> {
+    /// Reverts the last change. Returns the UUIDs of the tasks it touched, or
+    /// null when there was nothing to undo.
+    pub async fn undo(&self) -> Result<Option<Vec<String>>> {
         map_error(self.inner.undo().await)
     }
 

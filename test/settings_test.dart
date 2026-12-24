@@ -1,26 +1,60 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taskdroid/models/profile.dart';
 import 'package:taskdroid/providers/app_state.dart';
 import 'package:taskdroid/providers/profile_state.dart';
 import 'package:taskdroid/providers/task_state.dart';
+import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/views/settings.dart';
 import 'package:taskdroid/widgets/common/app_list_row.dart';
 import 'package:taskdroid/widgets/common/app_sheet.dart';
 import 'package:taskdroid/widgets/common/app_value_row.dart';
 
+import 'test_task.dart';
 import 'test_theme.dart';
 
-Future<AppState> _pumpSettings(WidgetTester tester) async {
+class _OneProfile extends ProfileState {
+  @override
+  Profile? get currentProfile =>
+      Profile(id: 'p', name: 'P', uuid: '', secret: '', serverUrl: '');
+
+  @override
+  Future<void> setCalendarSyncForCurrentProfile(bool enabled) async {}
+}
+
+class _Tasks extends TaskState {
+  _Tasks(this.openTasks);
+
+  final Future<List<TaskView>> Function() openTasks;
+
+  @override
+  Future<void> loadProfile(Profile profile, {bool forceReload = false}) async {}
+
+  @override
+  Future<void> refreshPendingTasks() async {}
+
+  @override
+  Future<List<TaskView>> loadOpenTasks() => openTasks();
+}
+
+Future<AppState> _pumpSettings(
+  WidgetTester tester, {
+  ProfileState? profiles,
+  TaskState? tasks,
+}) async {
   final appState = AppState();
   await tester.pumpWidget(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<AppState>.value(value: appState),
-        ChangeNotifierProvider<ProfileState>(create: (_) => ProfileState()),
-        ChangeNotifierProvider<TaskState>(create: (_) => TaskState()),
+        ChangeNotifierProvider<ProfileState>(
+          create: (_) => profiles ?? ProfileState(),
+        ),
+        ChangeNotifierProvider<TaskState>(create: (_) => tasks ?? TaskState()),
       ],
       child: MaterialApp(theme: testTheme(), home: const SettingsPage()),
     ),
@@ -58,6 +92,59 @@ void main() {
       expect(recurring.value, '—');
     },
   );
+
+  group('turning calendar sync on', () {
+    Future<List<String>> turnOn(
+      WidgetTester tester,
+      Future<List<TaskView>> Function() openTasks, {
+      bool calendarFails = false,
+    }) async {
+      final calls = <String>[];
+      const channel = MethodChannel('org.taskdroid/calendar');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'requestPermissions') return true;
+        if (calendarFails) throw PlatformException(code: 'SYNC_FAILED');
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _pumpSettings(
+        tester,
+        profiles: _OneProfile(),
+        tasks: _Tasks(openTasks),
+      );
+      await tester.tap(find.text('Calendar sync'));
+      await tester.pumpAndSettle();
+      return calls;
+    }
+
+    testWidgets('mirrors the open tasks', (tester) async {
+      final calls = await turnOn(tester, () async => [makeTask()]);
+
+      expect(calls, ['requestPermissions', 'batchSync']);
+      expect(find.textContaining('Calendar sync enabled'), findsOneWidget);
+    });
+
+    testWidgets('leaves the calendar alone when the tasks cannot be read', (
+      tester,
+    ) async {
+      final calls = await turnOn(tester, () async => throw Exception('no'));
+
+      expect(calls, ['requestPermissions']);
+      expect(find.textContaining('Could not read your tasks'), findsOneWidget);
+    });
+
+    testWidgets('says so when the calendar cannot be updated', (tester) async {
+      await turnOn(tester, () async => [makeTask()], calendarFails: true);
+
+      expect(
+        find.textContaining('Could not update the calendar'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Calendar sync enabled'), findsNothing);
+    });
+  });
 
   testWidgets('picking a swipe action from the sheet updates the row', (
     tester,

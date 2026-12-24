@@ -61,7 +61,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CreateTaskParams dco_decode_box_autoadd_create_task_params(dynamic raw);
 
   @protected
+  QueueLimits dco_decode_box_autoadd_queue_limits(dynamic raw);
+
+  @protected
   TaskFilter dco_decode_box_autoadd_task_filter(dynamic raw);
+
+  @protected
+  TaskQueue dco_decode_box_autoadd_task_queue(dynamic raw);
 
   @protected
   TaskStatus dco_decode_box_autoadd_task_status(dynamic raw);
@@ -109,10 +115,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
+  TaskQueue? dco_decode_opt_box_autoadd_task_queue(dynamic raw);
+
+  @protected
   TaskStatus? dco_decode_opt_box_autoadd_task_status(dynamic raw);
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_usize(dynamic raw);
+
+  @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
+
+  @protected
+  QueueLimits dco_decode_queue_limits(dynamic raw);
+
+  @protected
+  QueuePages dco_decode_queue_pages(dynamic raw);
 
   @protected
   ServerTestResult dco_decode_server_test_result(dynamic raw);
@@ -124,7 +142,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TaskFilter dco_decode_task_filter(dynamic raw);
 
   @protected
+  TaskLabels dco_decode_task_labels(dynamic raw);
+
+  @protected
   TaskListResult dco_decode_task_list_result(dynamic raw);
+
+  @protected
+  TaskQueue dco_decode_task_queue(dynamic raw);
 
   @protected
   TaskStatus dco_decode_task_status(dynamic raw);
@@ -183,7 +207,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  QueueLimits sse_decode_box_autoadd_queue_limits(SseDeserializer deserializer);
+
+  @protected
   TaskFilter sse_decode_box_autoadd_task_filter(SseDeserializer deserializer);
+
+  @protected
+  TaskQueue sse_decode_box_autoadd_task_queue(SseDeserializer deserializer);
 
   @protected
   TaskStatus sse_decode_box_autoadd_task_status(SseDeserializer deserializer);
@@ -235,12 +265,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
+  TaskQueue? sse_decode_opt_box_autoadd_task_queue(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TaskStatus? sse_decode_opt_box_autoadd_task_status(
     SseDeserializer deserializer,
   );
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_usize(SseDeserializer deserializer);
+
+  @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
+
+  @protected
+  QueueLimits sse_decode_queue_limits(SseDeserializer deserializer);
+
+  @protected
+  QueuePages sse_decode_queue_pages(SseDeserializer deserializer);
 
   @protected
   ServerTestResult sse_decode_server_test_result(SseDeserializer deserializer);
@@ -252,7 +296,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TaskFilter sse_decode_task_filter(SseDeserializer deserializer);
 
   @protected
+  TaskLabels sse_decode_task_labels(SseDeserializer deserializer);
+
+  @protected
   TaskListResult sse_decode_task_list_result(SseDeserializer deserializer);
+
+  @protected
+  TaskQueue sse_decode_task_queue(SseDeserializer deserializer);
 
   @protected
   TaskStatus sse_decode_task_status(SseDeserializer deserializer);
@@ -318,8 +368,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_queue_limits(
+    QueueLimits self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_task_filter(
     TaskFilter self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_task_queue(
+    TaskQueue self,
     SseSerializer serializer,
   );
 
@@ -387,6 +449,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_task_queue(
+    TaskQueue? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_task_status(
     TaskStatus? self,
     SseSerializer serializer,
@@ -394,6 +462,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_usize(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_queue_limits(QueueLimits self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_queue_pages(QueuePages self, SseSerializer serializer);
 
   @protected
   void sse_encode_server_test_result(
@@ -411,10 +488,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_task_filter(TaskFilter self, SseSerializer serializer);
 
   @protected
+  void sse_encode_task_labels(TaskLabels self, SseSerializer serializer);
+
+  @protected
   void sse_encode_task_list_result(
     TaskListResult self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_task_queue(TaskQueue self, SseSerializer serializer);
 
   @protected
   void sse_encode_task_status(TaskStatus self, SseSerializer serializer);

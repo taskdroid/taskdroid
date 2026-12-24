@@ -89,7 +89,9 @@ class CalendarService {
     return count;
   }
 
-  Future<String> batchSync(
+  /// Makes the calendar match [tasks], removing the events of all others.
+  /// Throws when the calendar cannot be updated.
+  Future<void> batchSync(
     List<TaskView> tasks, {
     int? calendarId,
     int? reminderMinutes,
@@ -106,12 +108,11 @@ class CalendarService {
         .nonNulls
         .toList();
 
-    final String result = await _channel.invokeMethod('batchSync', {
+    await _channel.invokeMethod<void>('batchSync', {
       'tasks': calendarTasks,
       'calendarId': calendarId,
       'reminderMinutes': reminderMinutes,
     });
-    return result;
   }
 
   Map<String, dynamic>? _mapTaskToEvent(

@@ -11,10 +11,10 @@ use taskchampion::{
 pub fn task_snapshot_from_task(t: taskchampion::Task, config: &Taskrc) -> TaskSnapshot {
     let now = Utc::now();
     let urgency = calculate_urgency(&t, now, config);
-    task_snapshot_from_task_with_urgency(t, urgency)
+    task_snapshot_from_task_with_urgency(&t, urgency)
 }
 
-pub fn task_snapshot_from_task_with_urgency(t: taskchampion::Task, urgency: f32) -> TaskSnapshot {
+pub fn task_snapshot_from_task_with_urgency(t: &taskchampion::Task, urgency: f32) -> TaskSnapshot {
     let status = t.get_status();
     let is_recurring_template = status == TcStatus::Recurring;
     let parent_uuid = t.get_value("parent").map(|s| s.to_string());

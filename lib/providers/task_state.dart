@@ -59,14 +59,22 @@ class TaskState extends ChangeNotifier {
   bool get usesExplicitStatusScope =>
       _filterService.parseQuery(effectiveSearchQuery).usesExplicitStatusScope;
 
-  /// Every task when the search names a status, otherwise the current queue.
-  List<TaskView> get displaySourceTasks => usesExplicitStatusScope
-      ? _repo.allTasks
-      : switch (_queueView) {
-          TaskQueueView.ready => _repo.readyTasks,
-          TaskQueueView.waiting => _repo.waitingTasks,
-          TaskQueueView.scheduled => _repo.scheduledTasks,
-        };
+  /// The loaded tasks of the current queue, or of the whole search when it
+  /// names a status.
+  List<TaskView> get displaySourceTasks => _repo.pageFor(_queueView).tasks;
+
+  /// How many tasks [view] has, loaded or not.
+  int queueCount(TaskQueueView view) => _repo.queuePage(view).total;
+
+  bool get hasMoreTasks => _repo.pageFor(_queueView).hasMore;
+
+  /// How many tasks the current list has, loaded or not. The client-side
+  /// tag and project filters are stricter than the query, so until
+  /// everything is loaded this can be slightly high.
+  int get resultCount {
+    final page = _repo.pageFor(_queueView);
+    return page.total - (page.tasks.length - filteredTasks.length);
+  }
 
   FilterTab? get currentTab => _tabService.currentTab();
 
@@ -79,7 +87,7 @@ class TaskState extends ChangeNotifier {
     final userQuery = _buildFilterQuery();
     if (contextQuery.isEmpty) return userQuery;
     if (userQuery.isEmpty) return contextQuery;
-    return '($contextQuery) $userQuery';
+    return '($contextQuery) ${asQueryOperand(userQuery)}';
   }
 
   Set<String> get allTags => _repo.allTags;
@@ -131,13 +139,34 @@ class TaskState extends ChangeNotifier {
   }
 
   Future<void> refreshPendingTasks() async {
-    final refresh = _repo.refreshPendingTasks(effectiveSearchQuery);
+    final refresh = _repo.refreshPendingTasks(
+      effectiveSearchQuery,
+      keep: Set.of(_selectedUuids),
+    );
     // The repository flips isLoading synchronously, so announce the load now;
     // otherwise the progress bar and dim only appear once it has finished.
     if (_repo.isLoading) notifyListeners();
     await refresh;
     _filterService.invalidateCache();
+    await _loadUntilVisible();
     notifyListeners();
+  }
+
+  /// Loads the next tasks of the current list, for when it nears its end.
+  Future<void> loadMoreTasks() async {
+    if (!await _repo.loadMore(_queueView)) return;
+    _filterService.invalidateCache();
+    await _loadUntilVisible();
+    notifyListeners();
+  }
+
+  /// Loads on while the client-side filters hide every loaded task, so the
+  /// list does not claim there are no matches when a later page has some.
+  Future<void> _loadUntilVisible() async {
+    while (hasMoreTasks && filteredTasks.isEmpty) {
+      if (!await _repo.loadMore(_queueView)) return;
+      _filterService.invalidateCache();
+    }
   }
 
   List<TaskView> get filteredTasks => _filterService.getFilteredTasks(
@@ -162,6 +191,7 @@ class TaskState extends ChangeNotifier {
     _queueView = view;
     _filterService.invalidateCache();
     notifyListeners();
+    if (hasMoreTasks && filteredTasks.isEmpty) unawaited(loadMoreTasks());
   }
 
   TaskView? findTaskByUuid(String uuid) => _repo.findTaskByUuid(uuid);
@@ -169,7 +199,17 @@ class TaskState extends ChangeNotifier {
   Future<TaskView?> getTaskByUuid(String uuid) async =>
       _repo.getTaskByUuid(uuid);
 
-  List<TaskView> get dependencyCandidates => _repo.dependencyCandidates;
+  /// Keeps [uuid] loaded while a screen shows it. See
+  /// [TaskRepository.pinTask].
+  Future<void> pinTask(String uuid) async {
+    await _repo.pinTask(uuid);
+    notifyListeners();
+  }
+
+  void unpinTask(String uuid) => _repo.unpinTask(uuid);
+
+  /// Every pending task, whatever the current search, filters and context.
+  Future<List<TaskView>> loadOpenTasks() => _repo.loadOpenTasks();
 
   Future<String?> createTask(CreateTaskParams params) async {
     final result = await _repo.createTask(params);
@@ -276,10 +316,36 @@ class TaskState extends ChangeNotifier {
 
   Future<String?> undo() async {
     final result = await _repo.undo();
-    if (result != null) return result;
+    if (result.error != null) return result.error;
     await refreshPendingTasks();
     await refreshAutocompleteData();
+    if (_isCalendarSyncEnabled) {
+      try {
+        await _updateCalendar(result.uuids);
+      } catch (e) {
+        return 'Calendar sync failed.';
+      }
+    }
     return null;
+  }
+
+  /// Makes the calendar events of the tasks [uuids] match their current state.
+  Future<void> _updateCalendar(List<String> uuids) async {
+    final tasks = {
+      for (final task in await _repo.readTasks(uuids)) task.uuid: task,
+    };
+    for (final uuid in uuids) {
+      final task = tasks[uuid];
+      if (task != null && task.status == TaskStatus.pending) {
+        await _calendarService.syncTask(
+          task,
+          calendarId: _calendarId,
+          reminderMinutes: _calendarReminderMinutes,
+        );
+      } else {
+        await _calendarService.deleteTask(uuid);
+      }
+    }
   }
 
   void toggleTaskSelection(String uuid) {

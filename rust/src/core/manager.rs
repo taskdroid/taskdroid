@@ -7,8 +7,8 @@
 
 use super::tls;
 use super::{
-    ConfigIssue, CreateTaskParams, Pagination, Query, QueryResult, Result, TaskDb, TaskError,
-    TaskFilter, TaskSnapshot, Taskrc, UpdateTaskParams,
+    ConfigIssue, CreateTaskParams, Pagination, Query, QueryResult, QueueLimits, QueuePages, Result,
+    TaskDb, TaskError, TaskFilter, TaskLabels, TaskQueue, TaskSnapshot, Taskrc, UpdateTaskParams,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -81,14 +81,26 @@ impl TaskManager {
     pub async fn list_tasks(
         &self,
         filter: TaskFilter,
+        queue: Option<TaskQueue>,
         pagination: Pagination,
     ) -> Result<QueryResult> {
-        self.query_tasks(Query::from_filter(
-            filter,
-            pagination.offset,
-            pagination.limit,
-        ))
-        .await
+        let query = Query::from_filter(filter, pagination.offset, pagination.limit);
+        match queue {
+            Some(queue) => {
+                let _t = CommandTimer::start("query_queue");
+                self.db.lock().await.query_queue(query, queue).await
+            }
+            None => self.query_tasks(query).await,
+        }
+    }
+
+    pub async fn query_queues(
+        &self,
+        filter: TaskFilter,
+        limits: QueueLimits,
+    ) -> Result<QueuePages> {
+        let _t = CommandTimer::start("query_queues");
+        self.db.lock().await.query_queues(filter, limits).await
     }
 
     pub async fn get_task(&self, uuid_str: String) -> Result<TaskSnapshot> {
@@ -96,12 +108,22 @@ impl TaskManager {
         self.db.lock().await.get_task(uuid_str).await
     }
 
+    pub async fn get_tasks(&self, uuid_strs: Vec<String>) -> Result<Vec<TaskSnapshot>> {
+        let _t = CommandTimer::start("get_tasks");
+        self.db.lock().await.get_tasks(uuid_strs).await
+    }
+
+    pub async fn task_labels(&self) -> Result<TaskLabels> {
+        let _t = CommandTimer::start("task_labels");
+        self.db.lock().await.task_labels().await
+    }
+
     pub async fn count_undo_points(&self) -> Result<usize> {
         let _t = CommandTimer::start("count_undo_points");
         self.db.lock().await.count_undo_points().await
     }
 
-    pub async fn undo(&self) -> Result<bool> {
+    pub async fn undo(&self) -> Result<Option<Vec<String>>> {
         let _t = CommandTimer::start("undo");
         self.db.lock().await.undo().await
     }

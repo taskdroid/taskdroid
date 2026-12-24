@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.annotation.NonNull
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -163,9 +164,16 @@ class MainActivity : FlutterActivity() {
                     val reminderMinutes = call.argument<Number>("reminderMinutes")?.toInt()
                     if (tasks != null) {
                         scope.launch {
-                            val msg = repo!!.batchSync(tasks, calendarId, reminderMinutes)
+                            val error =
+                                runCatching { repo!!.batchSync(tasks, calendarId, reminderMinutes) }
+                                    .exceptionOrNull()
                             withContext(Dispatchers.Main) {
-                                result.success(msg)
+                                if (error == null) {
+                                    result.success(null)
+                                } else {
+                                    Log.e("Calendar", "Batch sync failed", error)
+                                    result.error("SYNC_FAILED", error.message, null)
+                                }
                             }
                         }
                     } else {
