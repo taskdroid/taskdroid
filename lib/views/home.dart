@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:taskdroid/providers/app_state.dart';
 import 'package:taskdroid/providers/profile_state.dart';
 import 'package:taskdroid/providers/task_state.dart';
 import 'package:taskdroid/models/task_queue_view.dart' show TaskQueueView;
+import 'package:taskdroid/models/home_widget.dart';
+import 'package:taskdroid/services/home_widget_service.dart';
 import 'package:taskdroid/services/write_query_parser.dart';
 import 'package:taskdroid/src/rust/api.dart';
 import 'package:taskdroid/theme/tokens.dart';
 import 'package:taskdroid/views/onboarding.dart';
+import 'package:taskdroid/views/task_detail.dart';
 import 'package:taskdroid/widgets/app_drawer.dart';
 import 'package:taskdroid/widgets/common/empty_view.dart';
 import 'package:taskdroid/widgets/common/slow_load_dimmer.dart';
@@ -35,11 +40,18 @@ class _HomePageState extends State<HomePage>
   bool _hasInitializedProfile = false;
   bool _isSearchVisible = false;
 
+  bool _isCreateSheetOpen = false;
+
+  final HomeWidgetService _homeWidgets = HomeWidgetService();
+  late final AppLifecycleListener _lifecycleListener;
   late final AnimationController _syncAnimController;
 
   @override
   void initState() {
     super.initState();
+    _homeWidgets.onLaunch(_openFromWidget);
+    // Filters such as +TODAY change with the date, so catch up on return.
+    _lifecycleListener = AppLifecycleListener(onResume: _refreshHomeWidgets);
     _syncAnimController = AnimationController(
       duration: const Duration(seconds: 1),
       vsync: this,
@@ -85,6 +97,8 @@ class _HomePageState extends State<HomePage>
     final taskState = context.read<TaskState>();
     final appState = context.read<AppState>();
 
+    unawaited(_openFromWidget().then((_) => _refreshHomeWidgets()));
+
     final profile = profileState.currentProfile;
     if (profile != null) {
       _lastProfileId = profileState.currentProfileId;
@@ -95,8 +109,74 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  Future<void> _refreshHomeWidgets() async {
+    if (!mounted) return;
+    final profileState = context.read<ProfileState>();
+    final taskState = context.read<TaskState>();
+    await profileState.loaded;
+    // Load the current profile first, so its open database is reused.
+    final profile = profileState.currentProfile;
+    if (profile != null) await taskState.loadProfile(profile);
+    if (!mounted) return;
+    await taskState.refreshHomeWidgets(profileState.profiles);
+  }
+
+  /// Handles a tap on a home-screen widget, if one opened the app: switches to
+  /// the widget's profile, then opens the task or the new-task sheet.
+  Future<void> _openFromWidget() async {
+    final launch = await _homeWidgets.takeLaunch();
+    if (launch == null || !mounted) return;
+
+    final profileState = context.read<ProfileState>();
+    final taskState = context.read<TaskState>();
+    await profileState.loaded;
+    if (!mounted) return;
+
+    final config = launch.config;
+    final profile = profileState.profiles
+        .where((p) => p.id == config.profileId)
+        .firstOrNull;
+    if (profile == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("This widget's profile was deleted")),
+      );
+      return;
+    }
+
+    if (profileState.currentProfileId != profile.id) {
+      // An open editor would save its task into the new profile.
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      await profileState.setCurrentProfile(profile.id);
+    }
+    await taskState.loadProfile(profile);
+    // A later tap may have switched to another widget's profile meanwhile.
+    bool isCurrent() => profileState.currentProfileId == profile.id;
+    if (!mounted || !isCurrent()) return;
+
+    switch (launch.action) {
+      case HomeWidgetAction.add:
+        await _showCreateSheet(context, writeQuery: config.writeQuery);
+      case HomeWidgetAction.task:
+        final uuid = launch.uuid;
+        if (uuid == null) return;
+        // Asking the database would wait for a running sync.
+        if (taskState.findTaskByUuid(uuid) == null) {
+          await taskState.getTaskByUuid(uuid);
+        }
+        if (!mounted || !isCurrent()) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TaskDetailPage(taskUuid: uuid),
+          ),
+        );
+      case HomeWidgetAction.list:
+        break;
+    }
+  }
+
   @override
   void dispose() {
+    _lifecycleListener.dispose();
     _syncAnimController.dispose();
     super.dispose();
   }
@@ -168,7 +248,7 @@ class _HomePageState extends State<HomePage>
           ? null
           : FloatingActionButton.extended(
               elevation: 2,
-              onPressed: () => _showCreateSheet(context),
+              onPressed: () => _createInContext(context, taskState),
               icon: const Icon(Icons.add),
               label: const Text('New Task'),
             ),
@@ -448,7 +528,7 @@ class _HomePageState extends State<HomePage>
         buttonText: _emptyStateButtonText(taskState.queueView),
         onPressed: () {
           if (taskState.queueView == TaskQueueView.ready) {
-            _showCreateSheet(context);
+            _createInContext(context, taskState);
           } else {
             taskState.setQueueView(TaskQueueView.ready);
           }
@@ -481,14 +561,22 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Future<void> _showCreateSheet(BuildContext context) async {
-    final taskState = context.read<TaskState>();
-    if (taskState.currentProfileId == null) return;
+  Future<void> _createInContext(BuildContext context, TaskState taskState) =>
+      _showCreateSheet(
+        context,
+        writeQuery: taskState.activeContext?.writeQuery ?? '',
+      );
 
-    final ctx = taskState.activeContext;
-    final wq = ctx != null && ctx.writeQuery.isNotEmpty
-        ? parseWriteQuery(ctx.writeQuery)
-        : null;
+  /// Opens the new-task sheet, filled in from [writeQuery].
+  Future<void> _showCreateSheet(
+    BuildContext context, {
+    required String writeQuery,
+  }) async {
+    final taskState = context.read<TaskState>();
+    // A second tap on a widget keeps the draft that is already open.
+    if (taskState.currentProfileId == null || _isCreateSheetOpen) return;
+
+    final wq = writeQuery.isNotEmpty ? parseWriteQuery(writeQuery) : null;
     final initialValues = wq != null
         ? TaskEditorInitialValues(
             project: wq.project,
@@ -497,10 +585,11 @@ class _HomePageState extends State<HomePage>
           )
         : null;
 
+    _isCreateSheetOpen = true;
     final result = await showTaskEditorSheet(
       context,
       initialValues: initialValues,
-    );
+    ).whenComplete(() => _isCreateSheetOpen = false);
     if (!context.mounted || result == null) return;
 
     final udaMap = {for (final uda in result.udas) uda.key: uda.value};

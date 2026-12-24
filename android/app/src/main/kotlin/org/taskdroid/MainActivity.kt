@@ -4,12 +4,14 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.util.Log
 import androidx.annotation.NonNull
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,11 +29,56 @@ class MainActivity : FlutterActivity() {
     private var pendingFileBytes: ByteArray? = null
     private var repo: CalendarRepository? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var widgetChannel: MethodChannel? = null
+    private var pendingWidgetLaunch: Map<String, Any?>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // A recreated activity gets its old intent again; it was handled.
+        if (savedInstanceState == null) {
+            pendingWidgetLaunch = HomeWidgets.launchFrom(this, intent)
+        }
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val launch = HomeWidgets.launchFrom(this, intent) ?: return
+        // Dart takes it from here, or once it has started up.
+        pendingWidgetLaunch = launch
+        widgetChannel?.invokeMethod("launch", null)
+    }
+
+    private fun handleWidgetCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "takeLaunch" -> {
+                result.success(pendingWidgetLaunch)
+                pendingWidgetLaunch = null
+            }
+
+            "listWidgets" -> result.success(HomeWidgets.list(this))
+
+            "saveSnapshot" -> {
+                val id = call.argument<Int>("id")!!
+                val snapshot = call.argument<String>("snapshot")!!
+                // The widget may have been set up again since it was listed.
+                if (WidgetStore.config(this, id) == call.argument<String>("config")) {
+                    WidgetStore.save(this, id, null, snapshot)
+                    HomeWidgets.update(this, id)
+                }
+                result.success(null)
+            }
+
+            else -> result.notImplemented()
+        }
+    }
 
     override fun configureFlutterEngine(
         @NonNull flutterEngine: FlutterEngine,
     ) {
         super.configureFlutterEngine(flutterEngine)
+
+        widgetChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, HomeWidgets.CHANNEL)
+            .apply { setMethodCallHandler(::handleWidgetCall) }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {

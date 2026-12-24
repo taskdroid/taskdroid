@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- From buildAppTheme's colour scheme and AppStatusColors. -->
+    <color name="widget_surface">#FFFCF8FF</color>
+    <color name="widget_on_surface">#FF1B1B21</color>
+    <color name="widget_on_surface_variant">#FF47464F</color>
+    <color name="widget_primary">#FF5A5892</color>
+    <color name="widget_primary_container">#FFE2DFFF</color>
+    <color name="widget_on_primary_container">#FF424178</color>
+    <color name="widget_error">#FFBA1A1A</color>
+    <color name="widget_warning">#FF8A5200</color>
+</resources>

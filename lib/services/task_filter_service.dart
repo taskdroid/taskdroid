@@ -3,6 +3,13 @@ import 'package:taskdroid/models/task_queue_view.dart';
 import 'package:taskdroid/services/task_query_language.dart';
 import 'package:taskdroid/src/rust/api.dart';
 
+/// Joins a context's read filter with the user's own filter.
+String combineQueries(String contextQuery, String userQuery) {
+  if (contextQuery.isEmpty) return userQuery;
+  if (userQuery.isEmpty) return contextQuery;
+  return '($contextQuery) ${asQueryOperand(userQuery)}';
+}
+
 class TaskFilterService {
   String _searchQuery = '';
   Set<String> _includeTags = <String>{};

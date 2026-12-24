@@ -5,6 +5,7 @@ import 'package:taskdroid/models/filter_tab.dart';
 import 'package:taskdroid/models/profile.dart';
 import 'package:taskdroid/models/task_context.dart';
 import 'package:taskdroid/services/calendar_service.dart';
+import 'package:taskdroid/services/home_widget_service.dart';
 import 'package:taskdroid/services/profile_storage.dart';
 import 'package:taskdroid/services/task_context_service.dart';
 import 'package:taskdroid/services/task_filter_service.dart';
@@ -32,6 +33,8 @@ class TaskState extends ChangeNotifier {
   Timer? _debounceFilterTimer;
   TaskQueueView _queueView = TaskQueueView.ready;
   final Set<String> _selectedUuids = {};
+  final HomeWidgetService _homeWidgets = HomeWidgetService();
+  Future<void>? _profileLoad;
 
   TaskManager? get taskManager => _repo.taskManager;
   List<TaskView> get pendingTasks => _repo.readyTasks;
@@ -83,17 +86,33 @@ class TaskState extends ChangeNotifier {
   bool get hasActiveContext => _ctxService.activeContext != null;
 
   String get effectiveSearchQuery {
-    final contextQuery = _ctxService.activeContext?.searchQuery ?? '';
-    final userQuery = _buildFilterQuery();
-    if (contextQuery.isEmpty) return userQuery;
-    if (userQuery.isEmpty) return contextQuery;
-    return '($contextQuery) ${asQueryOperand(userQuery)}';
+    return combineQueries(
+      _ctxService.activeContext?.searchQuery ?? '',
+      _buildFilterQuery(),
+    );
   }
 
   Set<String> get allTags => _repo.allTags;
   Set<String> get allProjects => _repo.allProjects;
 
-  Future<void> loadProfile(Profile profile, {bool forceReload = false}) async {
+  /// Opens [profile] and loads its tasks. A second call for a profile that is
+  /// still opening waits for the first one.
+  Future<void> loadProfile(Profile profile, {bool forceReload = false}) {
+    final running = _profileLoad;
+    if (!forceReload && running != null && _currentProfileId == profile.id) {
+      return running;
+    }
+    late final Future<void> load;
+    load = _loadProfile(profile, forceReload: forceReload).whenComplete(() {
+      if (identical(_profileLoad, load)) _profileLoad = null;
+    });
+    return _profileLoad = load;
+  }
+
+  Future<void> _loadProfile(
+    Profile profile, {
+    required bool forceReload,
+  }) async {
     if (!forceReload &&
         _repo.taskManager != null &&
         _currentProfileId == profile.id) {
@@ -110,6 +129,7 @@ class TaskState extends ChangeNotifier {
       return;
     }
 
+    if (_currentProfileId != profile.id) _selectedUuids.clear();
     _currentProfileId = profile.id;
     refreshCalendarConfig(profile);
     notifyListeners();
@@ -118,6 +138,8 @@ class TaskState extends ChangeNotifier {
       final dbDir = await resolveProfileStorageDir(profile);
 
       await _repo.loadProfile(profile.id, dbDir.path, forceReload: forceReload);
+      // Another profile was opened meanwhile; its tabs must not be replaced.
+      if (_currentProfileId != profile.id) return;
 
       await _tabService.loadTabs(profile.id, _filterService);
       await _loadContexts(profile.id);
@@ -138,7 +160,18 @@ class TaskState extends ChangeNotifier {
     _calendarReminderMinutes = profile.calendarReminderMinutes;
   }
 
+  /// Reloads the list after the tasks may have changed, and brings this
+  /// profile's home-screen widgets up to date.
   Future<void> refreshPendingTasks() async {
+    // Taken together and before the reload: the profile may change meanwhile.
+    final profileId = _repo.currentProfileId;
+    final manager = _repo.taskManager;
+    await _reloadTasks();
+    if (profileId == null || manager == null) return;
+    unawaited(_homeWidgets.refreshProfile(profileId, manager));
+  }
+
+  Future<void> _reloadTasks() async {
     final refresh = _repo.refreshPendingTasks(
       effectiveSearchQuery,
       keep: Set.of(_selectedUuids),
@@ -174,6 +207,16 @@ class TaskState extends ChangeNotifier {
     queueView: _queueView,
     effectiveSearchQuery: effectiveSearchQuery,
   );
+
+  /// Brings every profile's home-screen widgets up to date.
+  Future<void> refreshHomeWidgets(List<Profile> profiles) =>
+      _homeWidgets.refreshAll(
+        profiles,
+        openManagers: {
+          if (_repo.taskManager case final manager?)
+            if (_repo.currentProfileId case final id?) id: manager,
+        },
+      );
 
   Future<void> refreshAutocompleteData() async {
     await _repo.refreshAutocompleteData();
@@ -405,13 +448,13 @@ class TaskState extends ChangeNotifier {
   void _scheduleQueryRefresh() {
     _debounceFilterTimer?.cancel();
     _debounceFilterTimer = Timer(const Duration(milliseconds: 250), () {
-      unawaited(refreshPendingTasks());
+      unawaited(_reloadTasks());
     });
   }
 
   void _refreshQueryNow() {
     _debounceFilterTimer?.cancel();
-    unawaited(refreshPendingTasks());
+    unawaited(_reloadTasks());
   }
 
   /// Applies [change] to the tag/project filters, then saves the tab,
@@ -584,6 +627,7 @@ class TaskState extends ChangeNotifier {
     notifyListeners();
     try {
       if (_repo.currentProfileId != profile.id) return "Profile not loaded";
+      final manager = _repo.taskManager;
       final error = await _repo.sync(
         url: profile.serverUrl,
         clientId: profile.uuid,
@@ -591,6 +635,9 @@ class TaskState extends ChangeNotifier {
       );
       if (error != null) return error;
 
+      if (_repo.currentProfileId != profile.id && manager != null) {
+        unawaited(_homeWidgets.refreshProfile(profile.id, manager));
+      }
       await refreshPendingTasks();
       await refreshAutocompleteData();
       return null;
