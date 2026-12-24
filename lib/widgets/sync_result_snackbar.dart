@@ -41,6 +41,8 @@ void showSyncResultSnackBar(
           style: TextStyle(color: colorScheme.onError),
         ),
         backgroundColor: colorScheme.error,
+        persist: false,
+        duration: const Duration(seconds: 8),
         action: SnackBarAction(
           label: 'Details',
           textColor: colorScheme.onError,

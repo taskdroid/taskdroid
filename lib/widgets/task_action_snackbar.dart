@@ -27,6 +27,9 @@ void showTaskActionSnackBar(
         ),
         backgroundColor: isError ? colorScheme.error : null,
         behavior: SnackBarBehavior.floating,
+        // Undo reverts the latest change, so it must not outlive this one. A
+        // snackbar with an action otherwise stays until dismissed.
+        persist: false,
         action: isError || onUndo == null
             ? null
             : SnackBarAction(
