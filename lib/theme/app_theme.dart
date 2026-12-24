@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:taskdroid/theme/tokens.dart';
@@ -28,11 +29,18 @@ ThemeData buildAppTheme(Brightness brightness) {
     useMaterial3: true,
     colorScheme: colorScheme,
     textTheme: textTheme,
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       centerTitle: true,
       elevation: 0,
       scrolledUnderElevation: 0,
       backgroundColor: Colors.transparent,
+      // Without this, the transparent bar counts as black and light mode gets
+      // white status bar icons on a white page.
+      systemOverlayStyle: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarBrightness: brightness,
+        statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      ),
     ),
     // Sheets, menus and settings rows all sit on the 16 dp gutter.
     listTileTheme: const ListTileThemeData(
