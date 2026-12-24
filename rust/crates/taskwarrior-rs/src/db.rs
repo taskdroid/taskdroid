@@ -26,7 +26,7 @@ use std::error::Error as StdError;
 use std::path::PathBuf;
 use std::str::FromStr;
 use taskchampion::{
-    Annotation, Operation, Operations, ServerConfig, Status as TcStatus, Tag, Uuid,
+    Annotation, Operation, Operations, Server, ServerConfig, Status as TcStatus, Tag, Uuid,
     chrono::{DateTime, Datelike, Duration, NaiveDate, Utc, Weekday},
 };
 use tracing::{debug, info, warn};
@@ -698,8 +698,6 @@ impl TaskDb {
         client_id: String,
         encryption_secret: String,
     ) -> Result<()> {
-        let started_at = std::time::Instant::now();
-        let recurrence_limit = self.recurrence_limit();
         let config = ServerConfig::Remote {
             url,
             client_id: parse_uuid(&client_id)?,
@@ -709,15 +707,27 @@ impl TaskDb {
             .into_server()
             .await
             .map_err(|e| TaskError::sync(format!("Failed to create server config: {e}")))?;
+        self.sync_with(&mut server).await
+    }
+
+    async fn sync_with(&mut self, server: &mut Box<dyn Server>) -> Result<()> {
+        let started_at = std::time::Instant::now();
+        let recurrence_limit = self.recurrence_limit();
         let replica = self.replica_mut()?;
         replica
-            .sync(&mut server, false)
+            .sync(server, false)
             .await
             .map_err(|e| TaskError::sync(format!("Sync failed: {}", error_chain(&e))))?;
         replica
             .rebuild_working_set(true)
             .await
             .map_err(|e| TaskError::storage(format!("Failed to rebuild working set: {e}")))?;
+        // TaskChampion keeps the dependency map it had before the sync, which
+        // would leave blocked and blocking tasks, and their urgency, stale.
+        replica
+            .dependency_map(true)
+            .await
+            .map_err(|e| TaskError::storage(format!("Failed to read dependencies: {e}")))?;
         Self::apply_maintenance(replica, recurrence_limit).await?;
         info!(
             command = "sync",
@@ -1952,6 +1962,40 @@ mod tests {
             tags: Vec::new(),
             search_term: None,
         }
+    }
+
+    #[tokio::test]
+    async fn synced_dependencies_block_at_once() {
+        let server_dir = std::env::temp_dir().join(format!("tw-sync-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&server_dir).unwrap();
+        let server = || async {
+            ServerConfig::Local {
+                server_dir: server_dir.clone(),
+            }
+            .into_server()
+            .await
+            .unwrap()
+        };
+
+        let mut replica = Replica::new(Storage::in_memory());
+        add_raw_task(&mut replica, "first", &[]).await;
+        let first = replica.all_task_uuids().await.unwrap()[0];
+        add_raw_task(&mut replica, "second", &[(&format!("dep_{first}"), "")]).await;
+        replica.sync(&mut server().await, false).await.unwrap();
+
+        // Listing before the sync makes the replica cache its dependencies.
+        let mut db = TaskDb::new();
+        db.replica = Some(Replica::new(Storage::in_memory()));
+        assert!(db.load_maintained_tasks().await.unwrap().is_empty());
+        db.sync_with(&mut server().await).await.unwrap();
+
+        let tasks = db.load_maintained_tasks().await.unwrap();
+        assert_eq!(tasks.len(), 2);
+        for (uuid, task) in &tasks {
+            assert_eq!(task.is_blocking(), *uuid == first);
+            assert_eq!(task.is_blocked(), *uuid != first);
+        }
+        std::fs::remove_dir_all(server_dir).unwrap();
     }
 
     #[tokio::test]
