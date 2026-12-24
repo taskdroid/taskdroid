@@ -8,20 +8,24 @@
 
 ## Features
 
-- **Full sync** – Works with Taskchampion server
-- **Multi-profile** – Switch between different profile instances
-- **Saved custom filters** – One tap to see your "urgent" or "work" views
-- **User-friendly UI** – Built for touch, not just terminal
-- **Custom attributes** – Keep your metadata intact
-- **Local calendar sync** – One‑way sync to your device calendar
-- **Export & import** – Move tasks in and out easily
-- **Annotations support** – Add notes and updates to any task
+- **Full sync** – Works with a [TaskChampion sync server](https://github.com/GothenburgBitFactory/taskchampion-sync-server), including servers that use your own CA certificate
+- **Multi-profile** – Separate tasks, sync server and config for each profile
+- **Taskwarrior search** – Filter with queries like `project:work and (+urgent or due:today)`, with suggestions as you type
+- **Filter tabs** – Save a search as a tab and open your "urgent" or "work" view in one tap
+- **Contexts** – Focus on one area, and give new tasks its project and tags
+- **Urgency** – Tasks sorted by Taskwarrior's urgency score, adjustable in each profile's `taskrc`
+- **Recurring tasks** – Daily, weekly or custom repeats; edit one task or the whole series
+- **Dependencies, notes and custom attributes** – Your Taskwarrior metadata stays intact
+- **Calendar sync** – One‑way sync of dated tasks to a device calendar, with reminders
+- **Home screen widgets** – A task list for any profile, context and filter tab, and a quick add button
+- **Import & export** – Taskwarrior 3 compatible JSON, to and from files
+- **Built for touch** – Swipe actions, bulk edits, undo, and light and dark themes
 
 ## Screenshots
 
-| Home                                                    | Add Task                                                        | Task Details                                                            | Profile                                                       | Settings                                                        | Export/Import                                                             |
-| ------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| <img src="screenshots/home.png" alt="Home" width="200"> | <img src="screenshots/add-task.png" alt="Add Task" width="200"> | <img src="screenshots/task-details.png" alt="Task Details" width="200"> | <img src="screenshots/profile.png" alt="Profile" width="200"> | <img src="screenshots/settings.png" alt="Settings" width="200"> | <img src="screenshots/export-import.png" alt="Export/Import" width="200"> |
+<p align="center">
+  <img src="screenshots/demo.gif" alt="Taskdroid screens: task list, task details, new task, home screen widgets, search, bulk edits, light theme, contexts, swipe actions, profiles, calendar sync, and import and export" width="800">
+</p>
 
 ---
 
@@ -33,8 +37,12 @@ Head to the [Releases](https://github.com/taskdroid/taskdroid/releases) page and
 
 #### Build from source
 
+You need Flutter 3.50 or newer, Rust (via [rustup](https://rustup.rs)) and the Android SDK with the NDK.
+
 ```bash
 git clone https://github.com/taskdroid/taskdroid.git
 cd taskdroid
 ./build.sh --release --split
 ```
+
+The APKs are saved in the project folder as `taskdroid-<abi>.apk`.
