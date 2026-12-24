@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
 ### Added
 
 - Home screen widgets: a task list for a chosen profile, context and filter
