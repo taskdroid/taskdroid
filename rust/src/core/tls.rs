@@ -131,7 +131,8 @@ mod android {
             return (Mode::Unmanaged, false);
         }
 
-        match bundle_path(user_id).and_then(|path| super::write_atomically(&path, &bundle.pem).map(|()| path))
+        match bundle_path(user_id)
+            .and_then(|path| super::write_atomically(&path, &bundle.pem).map(|()| path))
         {
             Ok(path) => {
                 set_env("SSL_CERT_FILE", &path);
